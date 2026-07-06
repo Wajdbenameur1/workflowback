@@ -3,6 +3,7 @@ package tn.attijari.workflowback.entity;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
+import tn.attijari.workflowback.entity.Enum.RoleType;
 
 import java.util.List;
 

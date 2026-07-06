@@ -3,6 +3,7 @@ package tn.attijari.workflowback.entity;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
+import tn.attijari.workflowback.entity.Enum.AgenceStatus;
 
 import java.time.LocalDateTime;
 import java.util.List;

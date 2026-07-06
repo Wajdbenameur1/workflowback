@@ -3,6 +3,8 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
+import tn.attijari.workflowback.entity.Enum.DemandeStatus;
+import tn.attijari.workflowback.entity.Enum.TypeDemande;
 
 import java.time.LocalDateTime;
 

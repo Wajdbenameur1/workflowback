@@ -1,4 +1,4 @@
-package tn.attijari.workflowback.entity;
+package tn.attijari.workflowback.entity.Enum;
 
 
 public enum RoleType {
