@@ -1,7 +1,10 @@
 package tn.attijari.workflowback.repository;
 
-import tn.attijari.workflowback.entity.User;
 import org.springframework.data.jpa.repository.JpaRepository;
+import tn.attijari.workflowback.entity.Users;
 
-public interface UserRepository extends JpaRepository<User, Long> {
+import java.util.Optional;
+
+public interface UserRepository extends JpaRepository<Users, Long> {
+    Optional<Users> findByEmail(String email);
 }

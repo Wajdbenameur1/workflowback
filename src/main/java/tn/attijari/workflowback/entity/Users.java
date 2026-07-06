@@ -13,7 +13,7 @@ import java.util.List;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-public class User {
+public class Users {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -24,6 +24,10 @@ public class User {
     private String prenom;
 
     private String post;
+
+    private String email;
+
+    private String password;
 
     @Enumerated(EnumType.STRING)
     private RoleType role;
