@@ -3,9 +3,9 @@ package tn.attijari.workflowback.controller;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-import tn.attijari.workflowback.Dto.ForgotPasswordResponse;
-import tn.attijari.workflowback.Dto.LoginRequest;
-import tn.attijari.workflowback.Dto.LoginResponse;
+import tn.attijari.workflowback.dto.ForgotPasswordResponse;
+import tn.attijari.workflowback.dto.LoginRequest;
+import tn.attijari.workflowback.dto.LoginResponse;
 import tn.attijari.workflowback.service.AuthService;
 
 @RestController

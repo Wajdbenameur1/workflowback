@@ -3,9 +3,9 @@ package tn.attijari.workflowback.service;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-import tn.attijari.workflowback.Dto.ForgotPasswordResponse;
-import tn.attijari.workflowback.Dto.LoginRequest;
-import tn.attijari.workflowback.Dto.LoginResponse;
+import tn.attijari.workflowback.dto.ForgotPasswordResponse;
+import tn.attijari.workflowback.dto.LoginRequest;
+import tn.attijari.workflowback.dto.LoginResponse;
 import tn.attijari.workflowback.entity.Users;
 import tn.attijari.workflowback.repository.UserRepository;
 

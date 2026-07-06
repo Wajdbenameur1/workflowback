@@ -1,4 +1,4 @@
-package tn.attijari.workflowback.Dto;
+package tn.attijari.workflowback.dto;
 
 import tn.attijari.workflowback.entity.Enum.RoleType;
 
