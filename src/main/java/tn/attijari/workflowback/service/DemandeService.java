@@ -27,6 +27,7 @@ public class DemandeService {
     private final SegmentRepository    segmentRepository;
     private final TableRepository      tableRepository;
     private final AttributRepository   attributRepository;
+    private final SousSegmentRepository sousSegmentRepository;
 
     public DemandeDto create(CreateDemandeRequest req) {
         Users user = userRepository.findById(req.userId())
@@ -41,7 +42,8 @@ public class DemandeService {
         Long resolvedPartieId = req.partieId();
 
         if (req.type() == TypeDemande.AJOUT) {
-            resolvedPartieId = createEntite(req.partie(), req.formData(), req.attributs());
+            resolvedPartieId = createEntite(req.partie(), req.formData(), req.attributs(),
+                    req.sousSegments(), req.segmentIds(), req.nouveauxSegments());
         }
 
         // Lier la demande à l'entité (nouvelle ou existante)
@@ -52,7 +54,11 @@ public class DemandeService {
     }
 
     /** Crée l'entité métier et retourne son id */
-    private Long createEntite(String partie, Map<String, String> data, java.util.List<Map<String, String>> attributs) {
+    private Long createEntite(String partie, Map<String, String> data,
+                               java.util.List<Map<String, String>> attributs,
+                               java.util.List<Map<String, String>> sousSegments,
+                               java.util.List<Long> segmentIds,
+                               java.util.List<Map<String, String>> nouveauxSegments) {
         if (data == null) return null;
         return switch (partie.toLowerCase()) {
             case "agence" -> {
@@ -68,7 +74,43 @@ public class DemandeService {
             case "marche" -> {
                 Marche m = new Marche();
                 m.setLibelle(data.get("libelle"));
-                yield marcheRepository.save(m).getId();
+                Marche savedMarche = marcheRepository.save(m);
+
+                // 1. Lier les segments existants sélectionnés
+                if (segmentIds != null) {
+                    for (Long segId : segmentIds) {
+                        segmentRepository.findById(segId).ifPresent(seg -> {
+                            seg.setMarche(savedMarche);
+                            segmentRepository.save(seg);
+                        });
+                    }
+                }
+
+                // 2. Créer et lier les nouveaux segments (avec sous-segment optionnel)
+                if (nouveauxSegments != null) {
+                    for (Map<String, String> ns : nouveauxSegments) {
+                        String codeS = ns.get("code");
+                        if (codeS == null || codeS.isBlank()) continue;
+
+                        Segment seg = new Segment();
+                        seg.setCode(codeS);
+                        seg.setLibelle(ns.get("libelle"));
+                        seg.setMarche(savedMarche);
+                        Segment savedSeg = segmentRepository.save(seg);
+
+                        // Sous-segment optionnel
+                        String codeSs = ns.get("sousCode");
+                        if (codeSs != null && !codeSs.isBlank()) {
+                            SousSegment ss = new SousSegment();
+                            ss.setCode(codeSs);
+                            ss.setLibelle(ns.get("sousLibelle"));
+                            ss.setSegment(savedSeg);
+                            sousSegmentRepository.save(ss);
+                        }
+                    }
+                }
+
+                yield savedMarche.getId();
             }
             case "operation" -> {
                 Operation o = new Operation();
@@ -96,7 +138,22 @@ public class DemandeService {
                 Segment seg = new Segment();
                 seg.setCode(data.get("code"));
                 seg.setLibelle(data.get("libelle"));
-                yield segmentRepository.save(seg).getId();
+                Segment savedSeg = segmentRepository.save(seg);
+                // Créer le sous-segment lié si fourni
+                if (sousSegments != null) {
+                    for (Map<String, String> ss : sousSegments) {
+                        String codeSs    = ss.get("code");
+                        String libelleSs = ss.get("libelle");
+                        if (codeSs != null && !codeSs.isBlank()) {
+                            SousSegment sousSegment = new SousSegment();
+                            sousSegment.setCode(codeSs);
+                            sousSegment.setLibelle(libelleSs);
+                            sousSegment.setSegment(savedSeg);
+                            sousSegmentRepository.save(sousSegment);
+                        }
+                    }
+                }
+                yield savedSeg.getId();
             }
             case "table" -> {
                 Table t = new Table();

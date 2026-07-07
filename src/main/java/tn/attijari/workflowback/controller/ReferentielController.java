@@ -26,7 +26,8 @@ public class ReferentielController {
     @GetMapping("/operations")  public List<Operation>  operations()  { return operationRepository.findAll(); }
     @GetMapping("/specialites") public List<Specialite> specialites() { return specialiteRepository.findAll(); }
     @GetMapping("/produits")    public List<Produit>    produits()    { return produitRepository.findAll(); }
-    @GetMapping("/segments")    public List<Segment>    segments()    { return segmentRepository.findAll(); }
+    @GetMapping("/segments")
+    public List<Segment> segments() { return segmentRepository.findAll(); }
     @GetMapping("/tables")      public List<Table>      tables()      { return tableRepository.findAll(); }
 
     @GetMapping("/agences/{id}")     public Agence     agence(    @PathVariable Long id) { return agenceRepository.findById(id).orElseThrow(); }

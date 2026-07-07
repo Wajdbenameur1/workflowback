@@ -11,5 +11,8 @@ public record CreateDemandeRequest(
         Long partieId,
         Long userId,
         Map<String, String> formData,
-        List<Map<String, String>> attributs   // pour partie=table uniquement : [{nom, type}, ...]
+        List<Map<String, String>> attributs,       // table   : [{nom, type}, ...]
+        List<Map<String, String>> sousSegments,    // segment : [{code, libelle}, ...]
+        List<Long> segmentIds,                     // marche  : ids des segments existants à lier
+        List<Map<String, String>> nouveauxSegments // marche  : nouveaux segments [{code, libelle, sousCode, sousLibelle}]
 ) {}
