@@ -5,6 +5,7 @@ import lombok.*;
 
 import java.util.List;
 @Entity
+@jakarta.persistence.Table(name = "table_referentielle")
 @Getter
 @Setter
 @NoArgsConstructor
