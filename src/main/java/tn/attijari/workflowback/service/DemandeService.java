@@ -1,11 +1,13 @@
 package tn.attijari.workflowback.service;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tn.attijari.workflowback.dto.CreateDemandeRequest;
 import tn.attijari.workflowback.dto.DemandeDetailDto;
 import tn.attijari.workflowback.dto.DemandeDto;
+import tn.attijari.workflowback.dto.DemandeNotification;
 import tn.attijari.workflowback.entity.*;
 import tn.attijari.workflowback.entity.Enum.DemandeStatus;
 import tn.attijari.workflowback.entity.Enum.TypeDemande;
@@ -31,6 +33,7 @@ public class DemandeService {
     private final TableRepository       tableRepository;
     private final AttributRepository    attributRepository;
     private final SousSegmentRepository sousSegmentRepository;
+    private final SimpMessagingTemplate messagingTemplate;
 
     // ── Création ────────────────────────────────────────────────
     public DemandeDto create(CreateDemandeRequest req) {
@@ -65,6 +68,7 @@ public class DemandeService {
             });
         }
 
+        notify(saved);
         return toDto(saved, req.partie(), resolvedPartieId);
     }
 
@@ -97,6 +101,14 @@ public class DemandeService {
                 .toList();
     }
 
+    /** Retourne les demandes avec statut VALIDE_ADMIN_VERIFICATEUR pour l'admin approbateur */
+    public List<DemandeDto> findForAdminApprob() {
+        return demandeRepository.findAllWithRelations().stream()
+                .filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_VERIFICATEUR)
+                .map(d -> toDto(d, resolvePartie(d), resolvePartieId(d)))
+                .toList();
+    }
+
     public List<DemandeDto> findAll() {
         return demandeRepository.findAllWithRelations().stream()
                 .map(d -> toDto(d, resolvePartie(d), resolvePartieId(d)))
@@ -122,6 +134,7 @@ public class DemandeService {
                 .orElseThrow(() -> new RuntimeException("Demande introuvable"));
         d.setStatus(DemandeStatus.VALIDE_VERIFICATEUR);
         demandeRepository.save(d);
+        notify(d);
         return toDto(d, resolvePartie(d), resolvePartieId(d));
     }
 
@@ -130,6 +143,17 @@ public class DemandeService {
                 .orElseThrow(() -> new RuntimeException("Demande introuvable"));
         d.setStatus(DemandeStatus.VALIDE_ADMIN_VERIFICATEUR);
         demandeRepository.save(d);
+        notify(d);
+        return toDto(d, resolvePartie(d), resolvePartieId(d));
+    }
+
+    public DemandeDto validerParAdminApprob(Long demandeId) {
+        Demande d = demandeRepository.findByIdWithRelations(demandeId)
+                .orElseThrow(() -> new RuntimeException("Demande introuvable"));
+        d.setStatus(DemandeStatus.VALIDE);
+        d.setDateApprobation(LocalDateTime.now());
+        demandeRepository.save(d);
+        notify(d);
         return toDto(d, resolvePartie(d), resolvePartieId(d));
     }
 
@@ -138,6 +162,7 @@ public class DemandeService {
                 .orElseThrow(() -> new RuntimeException("Demande introuvable"));
         d.setStatus(DemandeStatus.REJETE);
         demandeRepository.save(d);
+        notify(d);
         return toDto(d, resolvePartie(d), resolvePartieId(d));
     }
 
@@ -267,6 +292,30 @@ public class DemandeService {
     }
 
     private String nvl(String s) { return s != null ? s : ""; }
+
+    // ── Notification WebSocket ───────────────────────────────────
+    private void notify(Demande d) {
+        String partie = resolvePartie(d);
+        DemandeNotification notif = new DemandeNotification(
+                d.getId(), d.getType(), d.getStatus(), partie,
+                d.getUser() != null ? d.getUser().getId() : null,
+                LocalDateTime.now()
+        );
+        // Topic global (tous les rôles connectés)
+        messagingTemplate.convertAndSend("/topic/demandes", notif);
+        // Topics par statut pour cibler chaque rôle
+        switch (d.getStatus()) {
+            case ATTENTE                 -> messagingTemplate.convertAndSend("/topic/demandes/verificateur", notif);
+            case VALIDE_VERIFICATEUR     -> messagingTemplate.convertAndSend("/topic/demandes/admin-verif", notif);
+            case VALIDE_ADMIN_VERIFICATEUR -> messagingTemplate.convertAndSend("/topic/demandes/admin-approb", notif);
+            case VALIDE                  -> messagingTemplate.convertAndSend("/topic/demandes/valide", notif);
+            case REJETE                  -> messagingTemplate.convertAndSend("/topic/demandes/rejete", notif);
+        }
+        // Topic personnel pour le demandeur
+        if (d.getUser() != null) {
+            messagingTemplate.convertAndSend("/topic/demandes/user/" + d.getUser().getId(), notif);
+        }
+    }
 
     private String resolvePartie(Demande d) {
         if (d.getAgence()     != null) return "agence";

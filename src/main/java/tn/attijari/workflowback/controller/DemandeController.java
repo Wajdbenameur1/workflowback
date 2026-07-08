@@ -50,6 +50,12 @@ public class DemandeController {
         return demandeService.findForAdminVerif();
     }
 
+    /** Demandes à traiter par l'ADMIN_APPROBATEUR (statut = VALIDE_ADMIN_VERIFICATEUR) */
+    @GetMapping("/admin-approb")
+    public List<DemandeDto> findForAdminApprob() {
+        return demandeService.findForAdminApprob();
+    }
+
     /** Valider une demande par le VALIDATEUR_STRUCTURE */
     @PutMapping("/{id}/valider-verificateur")
     public DemandeDto validerParVerificateur(@PathVariable Long id) {
@@ -60,6 +66,12 @@ public class DemandeController {
     @PutMapping("/{id}/valider-admin-verif")
     public DemandeDto validerParAdminVerif(@PathVariable Long id) {
         return demandeService.validerParAdminVerif(id);
+    }
+
+    /** Valider une demande par l'ADMIN_APPROBATEUR (approbation finale → VALIDE) */
+    @PutMapping("/{id}/valider-admin-approb")
+    public DemandeDto validerParAdminApprob(@PathVariable Long id) {
+        return demandeService.validerParAdminApprob(id);
     }
 
     /** Rejeter une demande */
