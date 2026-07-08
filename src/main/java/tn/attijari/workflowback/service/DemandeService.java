@@ -50,6 +50,19 @@ public class DemandeService {
         lierEntite(demande, req.partie(), resolvedPartieId);
 
         Demande saved = demandeRepository.save(demande);
+
+        // Pour MODIFICATION table : faire glisser nomNouvelle → nomAncien, nouveau nom → nomNouvelle
+        if (req.type() == TypeDemande.MODIFICATION && "table".equals(req.partie()) && req.formData() != null) {
+            tableRepository.findById(resolvedPartieId).ifPresent(t -> {
+                String nouveauNom = req.formData().get("nomNouvelle");
+                if (nouveauNom != null && !nouveauNom.isBlank()) {
+                    t.setNomAncien(t.getNomNouvelle() != null ? t.getNomNouvelle() : t.getNomAncien());
+                    t.setNomNouvelle(nouveauNom);
+                    tableRepository.save(t);
+                }
+            });
+        }
+
         return toDto(saved, req.partie(), resolvedPartieId);
     }
 
@@ -199,6 +212,34 @@ public class DemandeService {
                 .filter(d -> d.getUser() != null && d.getUser().getId().equals(userId))
                 .map(d -> toDto(d, resolvePartie(d), resolvePartieId(d)))
                 .toList();
+    }
+
+    /** Retourne les demandes des profils métier liés au verificateur */
+    public List<DemandeDto> findByVerificateur(Long verificateurId) {
+        Users verificateur = userRepository.findById(verificateurId)
+                .orElseThrow(() -> new RuntimeException("Vérificateur introuvable"));
+
+        List<Long> pmIds = verificateur.getProfilsMetier().stream()
+                .map(Users::getId).toList();
+
+        return demandeRepository.findAll().stream()
+                .filter(d -> d.getUser() != null && pmIds.contains(d.getUser().getId()))
+                .map(d -> toDto(d, resolvePartie(d), resolvePartieId(d)))
+                .toList();
+    }
+
+    public DemandeDto validerParVerificateur(Long demandeId) {
+        Demande d = demandeRepository.findById(demandeId)
+                .orElseThrow(() -> new RuntimeException("Demande introuvable"));
+        d.setStatus(DemandeStatus.VALIDE_VERIFICATEUR);
+        return toDto(demandeRepository.save(d), resolvePartie(d), resolvePartieId(d));
+    }
+
+    public DemandeDto rejeter(Long demandeId) {
+        Demande d = demandeRepository.findById(demandeId)
+                .orElseThrow(() -> new RuntimeException("Demande introuvable"));
+        d.setStatus(DemandeStatus.REJETE);
+        return toDto(demandeRepository.save(d), resolvePartie(d), resolvePartieId(d));
     }
 
     public List<DemandeDto> findAll() {

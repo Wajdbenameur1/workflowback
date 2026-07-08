@@ -31,4 +31,22 @@ public class DemandeController {
     public List<DemandeDto> findByUser(@PathVariable Long userId) {
         return demandeService.findByUser(userId);
     }
+
+    /** Demandes visibles par un VALIDATEUR_STRUCTURE (ses profils métier liés) */
+    @GetMapping("/verificateur/{verificateurId}")
+    public List<DemandeDto> findByVerificateur(@PathVariable Long verificateurId) {
+        return demandeService.findByVerificateur(verificateurId);
+    }
+
+    /** Valider une demande par le VALIDATEUR_STRUCTURE */
+    @PutMapping("/{id}/valider-verificateur")
+    public DemandeDto validerParVerificateur(@PathVariable Long id) {
+        return demandeService.validerParVerificateur(id);
+    }
+
+    /** Rejeter une demande */
+    @PutMapping("/{id}/rejeter")
+    public DemandeDto rejeter(@PathVariable Long id) {
+        return demandeService.rejeter(id);
+    }
 }
