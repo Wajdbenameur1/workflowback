@@ -4,7 +4,7 @@ import jakarta.persistence.*;
 import lombok.*;
 
 import java.util.List;
-@Entity
+@Entity(name = "TableRef")
 @jakarta.persistence.Table(name = "table_referentielle")
 @Getter
 @Setter

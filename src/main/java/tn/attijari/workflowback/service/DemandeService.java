@@ -2,7 +2,9 @@ package tn.attijari.workflowback.service;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import tn.attijari.workflowback.dto.CreateDemandeRequest;
+import tn.attijari.workflowback.dto.DemandeDetailDto;
 import tn.attijari.workflowback.dto.DemandeDto;
 import tn.attijari.workflowback.entity.*;
 import tn.attijari.workflowback.entity.Enum.DemandeStatus;
@@ -15,20 +17,22 @@ import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
+@Transactional
 public class DemandeService {
 
-    private final DemandeRepository    demandeRepository;
-    private final UserRepository       userRepository;
-    private final AgenceRepository     agenceRepository;
-    private final MarcheRepository     marcheRepository;
-    private final OperationRepository  operationRepository;
-    private final SpecialiteRepository specialiteRepository;
-    private final ProduitRepository    produitRepository;
-    private final SegmentRepository    segmentRepository;
-    private final TableRepository      tableRepository;
-    private final AttributRepository   attributRepository;
+    private final DemandeRepository     demandeRepository;
+    private final UserRepository        userRepository;
+    private final AgenceRepository      agenceRepository;
+    private final MarcheRepository      marcheRepository;
+    private final OperationRepository   operationRepository;
+    private final SpecialiteRepository  specialiteRepository;
+    private final ProduitRepository     produitRepository;
+    private final SegmentRepository     segmentRepository;
+    private final TableRepository       tableRepository;
+    private final AttributRepository    attributRepository;
     private final SousSegmentRepository sousSegmentRepository;
 
+    // ── Création ────────────────────────────────────────────────
     public DemandeDto create(CreateDemandeRequest req) {
         Users user = userRepository.findById(req.userId())
                 .orElseThrow(() -> new RuntimeException("Utilisateur introuvable"));
@@ -46,12 +50,10 @@ public class DemandeService {
                     req.sousSegments(), req.segmentIds(), req.nouveauxSegments());
         }
 
-        // Lier la demande à l'entité (nouvelle ou existante)
         lierEntite(demande, req.partie(), resolvedPartieId);
-
         Demande saved = demandeRepository.save(demande);
 
-        // Pour MODIFICATION table : faire glisser nomNouvelle → nomAncien, nouveau nom → nomNouvelle
+        // MODIFICATION table : faire glisser les noms
         if (req.type() == TypeDemande.MODIFICATION && "table".equals(req.partie()) && req.formData() != null) {
             tableRepository.findById(resolvedPartieId).ifPresent(t -> {
                 String nouveauNom = req.formData().get("nomNouvelle");
@@ -66,130 +68,157 @@ public class DemandeService {
         return toDto(saved, req.partie(), resolvedPartieId);
     }
 
-    /** Crée l'entité métier et retourne son id */
+    // ── Lecture ──────────────────────────────────────────────────
+    public List<DemandeDto> findByUser(Long userId) {
+        return demandeRepository.findAllWithRelations().stream()
+                .filter(d -> d.getUser() != null && d.getUser().getId().equals(userId))
+                .map(d -> toDto(d, resolvePartie(d), resolvePartieId(d)))
+                .toList();
+    }
+
+    public List<DemandeDto> findByVerificateur(Long verificateurId) {
+        Users verificateur = userRepository.findById(verificateurId)
+                .orElseThrow(() -> new RuntimeException("Vérificateur introuvable"));
+
+        List<Long> pmIds = verificateur.getProfilsMetier().stream()
+                .map(Users::getId).toList();
+
+        return demandeRepository.findAllWithRelations().stream()
+                .filter(d -> d.getUser() != null && pmIds.contains(d.getUser().getId()))
+                .map(d -> toDto(d, resolvePartie(d), resolvePartieId(d)))
+                .toList();
+    }
+
+    /** Retourne les demandes avec statut VALIDE_VERIFICATEUR pour l'admin vérificateur */
+    public List<DemandeDto> findForAdminVerif() {
+        return demandeRepository.findAllWithRelations().stream()
+                .filter(d -> d.getStatus() == DemandeStatus.VALIDE_VERIFICATEUR)
+                .map(d -> toDto(d, resolvePartie(d), resolvePartieId(d)))
+                .toList();
+    }
+
+    public List<DemandeDto> findAll() {
+        return demandeRepository.findAllWithRelations().stream()
+                .map(d -> toDto(d, resolvePartie(d), resolvePartieId(d)))
+                .toList();
+    }
+
+    public DemandeDetailDto getDetail(Long demandeId) {
+        Demande d = demandeRepository.findByIdWithRelations(demandeId)
+                .orElseThrow(() -> new RuntimeException("Demande introuvable"));
+        String nomPrenom = d.getUser() != null
+                ? d.getUser().getPrenom() + " " + d.getUser().getNom() : "";
+        return new DemandeDetailDto(
+                d.getId(), d.getType(), d.getStatus(), d.getDateDemande(),
+                resolvePartie(d), resolvePartieId(d),
+                d.getUser() != null ? d.getUser().getId() : null,
+                nomPrenom, buildEntiteData(d)
+        );
+    }
+
+    // ── Validation / Rejet ───────────────────────────────────────
+    public DemandeDto validerParVerificateur(Long demandeId) {
+        Demande d = demandeRepository.findByIdWithRelations(demandeId)
+                .orElseThrow(() -> new RuntimeException("Demande introuvable"));
+        d.setStatus(DemandeStatus.VALIDE_VERIFICATEUR);
+        demandeRepository.save(d);
+        return toDto(d, resolvePartie(d), resolvePartieId(d));
+    }
+
+    public DemandeDto validerParAdminVerif(Long demandeId) {
+        Demande d = demandeRepository.findByIdWithRelations(demandeId)
+                .orElseThrow(() -> new RuntimeException("Demande introuvable"));
+        d.setStatus(DemandeStatus.VALIDE_ADMIN_VERIFICATEUR);
+        demandeRepository.save(d);
+        return toDto(d, resolvePartie(d), resolvePartieId(d));
+    }
+
+    public DemandeDto rejeter(Long demandeId) {
+        Demande d = demandeRepository.findByIdWithRelations(demandeId)
+                .orElseThrow(() -> new RuntimeException("Demande introuvable"));
+        d.setStatus(DemandeStatus.REJETE);
+        demandeRepository.save(d);
+        return toDto(d, resolvePartie(d), resolvePartieId(d));
+    }
+
+    // ── Helpers ──────────────────────────────────────────────────
     private Long createEntite(String partie, Map<String, String> data,
-                               java.util.List<Map<String, String>> attributs,
-                               java.util.List<Map<String, String>> sousSegments,
-                               java.util.List<Long> segmentIds,
-                               java.util.List<Map<String, String>> nouveauxSegments) {
+                               List<Map<String, String>> attributs,
+                               List<Map<String, String>> sousSegments,
+                               List<Long> segmentIds,
+                               List<Map<String, String>> nouveauxSegments) {
         if (data == null) return null;
         return switch (partie.toLowerCase()) {
             case "agence" -> {
                 Agence a = new Agence();
-                a.setCodeAgence(data.get("codeAgence"));
-                a.setNom(data.get("nom"));
-                a.setDirection(data.get("direction"));
-                a.setGroupe(data.get("groupe"));
-                a.setAddress(data.get("address"));
-                a.setTelephone(data.get("telephone"));
+                a.setCodeAgence(data.get("codeAgence")); a.setNom(data.get("nom"));
+                a.setDirection(data.get("direction"));   a.setGroupe(data.get("groupe"));
+                a.setAddress(data.get("address"));       a.setTelephone(data.get("telephone"));
                 yield agenceRepository.save(a).getId();
             }
             case "marche" -> {
                 Marche m = new Marche();
                 m.setLibelle(data.get("libelle"));
-                Marche savedMarche = marcheRepository.save(m);
-
-                // 1. Lier les segments existants sélectionnés
+                Marche saved = marcheRepository.save(m);
                 if (segmentIds != null) {
-                    for (Long segId : segmentIds) {
-                        segmentRepository.findById(segId).ifPresent(seg -> {
-                            seg.setMarche(savedMarche);
-                            segmentRepository.save(seg);
-                        });
-                    }
+                    for (Long sid : segmentIds) segmentRepository.findById(sid).ifPresent(s -> { s.setMarche(saved); segmentRepository.save(s); });
                 }
-
-                // 2. Créer et lier les nouveaux segments (avec sous-segment optionnel)
                 if (nouveauxSegments != null) {
                     for (Map<String, String> ns : nouveauxSegments) {
-                        String codeS = ns.get("code");
-                        if (codeS == null || codeS.isBlank()) continue;
-
-                        Segment seg = new Segment();
-                        seg.setCode(codeS);
-                        seg.setLibelle(ns.get("libelle"));
-                        seg.setMarche(savedMarche);
+                        if (ns.get("code") == null || ns.get("code").isBlank()) continue;
+                        Segment seg = new Segment(); seg.setCode(ns.get("code")); seg.setLibelle(ns.get("libelle")); seg.setMarche(saved);
                         Segment savedSeg = segmentRepository.save(seg);
-
-                        // Sous-segment optionnel
-                        String codeSs = ns.get("sousCode");
-                        if (codeSs != null && !codeSs.isBlank()) {
-                            SousSegment ss = new SousSegment();
-                            ss.setCode(codeSs);
-                            ss.setLibelle(ns.get("sousLibelle"));
-                            ss.setSegment(savedSeg);
+                        if (ns.get("sousCode") != null && !ns.get("sousCode").isBlank()) {
+                            SousSegment ss = new SousSegment(); ss.setCode(ns.get("sousCode")); ss.setLibelle(ns.get("sousLibelle")); ss.setSegment(savedSeg);
                             sousSegmentRepository.save(ss);
                         }
                     }
                 }
-
-                yield savedMarche.getId();
+                yield saved.getId();
             }
             case "operation" -> {
                 Operation o = new Operation();
-                o.setCategorie(data.get("categorie"));
-                o.setLibelle(data.get("libelle"));
-                o.setCannaux(data.get("cannaux"));
+                o.setCategorie(data.get("categorie")); o.setLibelle(data.get("libelle")); o.setCannaux(data.get("cannaux"));
                 yield operationRepository.save(o).getId();
             }
             case "specialite" -> {
                 Specialite s = new Specialite();
-                s.setCodeSpecialite(data.get("codeSpecialite"));
-                s.setLibelle(data.get("libelle"));
-                s.setRequette(data.get("requette"));
+                s.setCodeSpecialite(data.get("codeSpecialite")); s.setLibelle(data.get("libelle")); s.setRequette(data.get("requette"));
                 yield specialiteRepository.save(s).getId();
             }
             case "produit" -> {
                 Produit p = new Produit();
-                p.setLibelle(data.get("libelle"));
-                p.setSousCategorie(data.get("sousCategorie"));
-                p.setConditionDeVente(data.get("conditionDeVente"));
-                p.setCommentaire(data.get("commentaire"));
+                p.setLibelle(data.get("libelle")); p.setSousCategorie(data.get("sousCategorie"));
+                p.setConditionDeVente(data.get("conditionDeVente")); p.setCommentaire(data.get("commentaire"));
                 yield produitRepository.save(p).getId();
             }
             case "segment" -> {
-                Segment seg = new Segment();
-                seg.setCode(data.get("code"));
-                seg.setLibelle(data.get("libelle"));
-                Segment savedSeg = segmentRepository.save(seg);
-                // Créer le sous-segment lié si fourni
+                Segment seg = new Segment(); seg.setCode(data.get("code")); seg.setLibelle(data.get("libelle"));
+                Segment saved = segmentRepository.save(seg);
                 if (sousSegments != null) {
                     for (Map<String, String> ss : sousSegments) {
-                        String codeSs    = ss.get("code");
-                        String libelleSs = ss.get("libelle");
-                        if (codeSs != null && !codeSs.isBlank()) {
-                            SousSegment sousSegment = new SousSegment();
-                            sousSegment.setCode(codeSs);
-                            sousSegment.setLibelle(libelleSs);
-                            sousSegment.setSegment(savedSeg);
-                            sousSegmentRepository.save(sousSegment);
-                        }
+                        if (ss.get("code") == null || ss.get("code").isBlank()) continue;
+                        SousSegment s = new SousSegment(); s.setCode(ss.get("code")); s.setLibelle(ss.get("libelle")); s.setSegment(saved);
+                        sousSegmentRepository.save(s);
                     }
                 }
-                yield savedSeg.getId();
+                yield saved.getId();
             }
             case "table" -> {
                 Table t = new Table();
-                // AJOUT : seulement nomNouvelle. MODIFICATION : nomAncien + nomNouvelle
                 t.setNomAncien(data.getOrDefault("nomAncien", data.get("nomNouvelle")));
                 t.setNomNouvelle(data.get("nomNouvelle"));
-                Table savedTable = tableRepository.save(t);
+                Table saved = tableRepository.save(t);
                 if (attributs != null) {
                     for (Map<String, String> attr : attributs) {
-                        String nomAttr  = attr.get("nom");
-                        String typeAttr = attr.get("type");
-                        if (nomAttr != null && !nomAttr.isBlank()) {
-                            Attribut attribut = new Attribut();
-                            attribut.setNom(nomAttr);
-                            attribut.setType(typeAttr);
-                            attribut.setTable(savedTable);
-                            attributRepository.save(attribut);
-                        }
+                        if (attr.get("nom") == null || attr.get("nom").isBlank()) continue;
+                        Attribut a = new Attribut(); a.setNom(attr.get("nom")); a.setType(attr.get("type")); a.setTable(saved);
+                        attributRepository.save(a);
                     }
                 }
-                yield savedTable.getId();
+                yield saved.getId();
             }
-            case "metier" -> null; // pas d'entité à créer
+            case "metier" -> null;
             default -> throw new RuntimeException("Partie inconnue : " + partie);
         };
     }
@@ -203,50 +232,41 @@ public class DemandeService {
             case "specialite" -> demande.setSpecialite(specialiteRepository.findById(id).orElseThrow());
             case "produit"    -> demande.setProduit(produitRepository.findById(id).orElseThrow());
             case "table"      -> demande.setTable(tableRepository.findById(id).orElseThrow());
-            case "segment", "metier" -> { /* pas de FK directe */ }
+            default           -> { /* segment, metier : pas de FK directe */ }
         }
     }
 
-    public List<DemandeDto> findByUser(Long userId) {
-        return demandeRepository.findAll().stream()
-                .filter(d -> d.getUser() != null && d.getUser().getId().equals(userId))
-                .map(d -> toDto(d, resolvePartie(d), resolvePartieId(d)))
-                .toList();
+    private Map<String, Object> buildEntiteData(Demande d) {
+        if (d.getAgence() != null) {
+            var a = d.getAgence();
+            return java.util.Map.of(
+                "codeAgence", nvl(a.getCodeAgence()), "nom", nvl(a.getNom()),
+                "direction",  nvl(a.getDirection()),  "groupe",    nvl(a.getGroupe()),
+                "address",    nvl(a.getAddress()),    "telephone", nvl(a.getTelephone())
+            );
+        }
+        if (d.getMarche()    != null) return java.util.Map.of("libelle", nvl(d.getMarche().getLibelle()));
+        if (d.getOperation() != null) {
+            var o = d.getOperation();
+            return java.util.Map.of("categorie", nvl(o.getCategorie()), "libelle", nvl(o.getLibelle()), "cannaux", nvl(o.getCannaux()));
+        }
+        if (d.getSpecialite() != null) {
+            var s = d.getSpecialite();
+            return java.util.Map.of("codeSpecialite", nvl(s.getCodeSpecialite()), "libelle", nvl(s.getLibelle()), "requette", nvl(s.getRequette()));
+        }
+        if (d.getProduit() != null) {
+            var p = d.getProduit();
+            return java.util.Map.of("libelle", nvl(p.getLibelle()), "sousCategorie", nvl(p.getSousCategorie()),
+                "conditionDeVente", nvl(p.getConditionDeVente()), "commentaire", nvl(p.getCommentaire()));
+        }
+        if (d.getTable() != null) {
+            var t = d.getTable();
+            return java.util.Map.of("nomAncien", nvl(t.getNomAncien()), "nomNouvelle", nvl(t.getNomNouvelle()));
+        }
+        return java.util.Map.of();
     }
 
-    /** Retourne les demandes des profils métier liés au verificateur */
-    public List<DemandeDto> findByVerificateur(Long verificateurId) {
-        Users verificateur = userRepository.findById(verificateurId)
-                .orElseThrow(() -> new RuntimeException("Vérificateur introuvable"));
-
-        List<Long> pmIds = verificateur.getProfilsMetier().stream()
-                .map(Users::getId).toList();
-
-        return demandeRepository.findAll().stream()
-                .filter(d -> d.getUser() != null && pmIds.contains(d.getUser().getId()))
-                .map(d -> toDto(d, resolvePartie(d), resolvePartieId(d)))
-                .toList();
-    }
-
-    public DemandeDto validerParVerificateur(Long demandeId) {
-        Demande d = demandeRepository.findById(demandeId)
-                .orElseThrow(() -> new RuntimeException("Demande introuvable"));
-        d.setStatus(DemandeStatus.VALIDE_VERIFICATEUR);
-        return toDto(demandeRepository.save(d), resolvePartie(d), resolvePartieId(d));
-    }
-
-    public DemandeDto rejeter(Long demandeId) {
-        Demande d = demandeRepository.findById(demandeId)
-                .orElseThrow(() -> new RuntimeException("Demande introuvable"));
-        d.setStatus(DemandeStatus.REJETE);
-        return toDto(demandeRepository.save(d), resolvePartie(d), resolvePartieId(d));
-    }
-
-    public List<DemandeDto> findAll() {
-        return demandeRepository.findAll().stream()
-                .map(d -> toDto(d, resolvePartie(d), resolvePartieId(d)))
-                .toList();
-    }
+    private String nvl(String s) { return s != null ? s : ""; }
 
     private String resolvePartie(Demande d) {
         if (d.getAgence()     != null) return "agence";
@@ -269,10 +289,8 @@ public class DemandeService {
     }
 
     private DemandeDto toDto(Demande d, String partie, Long partieId) {
-        return new DemandeDto(
-                d.getId(), d.getType(), d.getStatus(),
+        return new DemandeDto(d.getId(), d.getType(), d.getStatus(),
                 d.getDateDemande(), partie, partieId,
-                d.getUser() != null ? d.getUser().getId() : null
-        );
+                d.getUser() != null ? d.getUser().getId() : null);
     }
 }

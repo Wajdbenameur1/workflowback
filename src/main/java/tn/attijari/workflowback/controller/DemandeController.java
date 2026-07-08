@@ -5,6 +5,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import tn.attijari.workflowback.dto.CreateDemandeRequest;
+import tn.attijari.workflowback.dto.DemandeDetailDto;
 import tn.attijari.workflowback.dto.DemandeDto;
 import tn.attijari.workflowback.service.DemandeService;
 
@@ -27,6 +28,11 @@ public class DemandeController {
         return demandeService.findAll();
     }
 
+    @GetMapping("/{id}")
+    public DemandeDetailDto getDetail(@PathVariable Long id) {
+        return demandeService.getDetail(id);
+    }
+
     @GetMapping("/user/{userId}")
     public List<DemandeDto> findByUser(@PathVariable Long userId) {
         return demandeService.findByUser(userId);
@@ -38,10 +44,22 @@ public class DemandeController {
         return demandeService.findByVerificateur(verificateurId);
     }
 
+    /** Demandes à traiter par l'ADMIN_VERIFICATEUR (statut = VALIDE_VERIFICATEUR) */
+    @GetMapping("/admin-verif")
+    public List<DemandeDto> findForAdminVerif() {
+        return demandeService.findForAdminVerif();
+    }
+
     /** Valider une demande par le VALIDATEUR_STRUCTURE */
     @PutMapping("/{id}/valider-verificateur")
     public DemandeDto validerParVerificateur(@PathVariable Long id) {
         return demandeService.validerParVerificateur(id);
+    }
+
+    /** Valider une demande par l'ADMIN_VERIFICATEUR */
+    @PutMapping("/{id}/valider-admin-verif")
+    public DemandeDto validerParAdminVerif(@PathVariable Long id) {
+        return demandeService.validerParAdminVerif(id);
     }
 
     /** Rejeter une demande */
