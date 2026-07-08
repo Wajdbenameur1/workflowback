@@ -17,6 +17,11 @@ public class UserController {
 
     private final UserService userService;
 
+    @GetMapping("/profils-metier")
+    public List<UserDto> getProfilsMetier() {
+        return userService.findAllProfilsMetier();
+    }
+
     @GetMapping
     public List<UserDto> getAll() {
         return userService.findAll();
