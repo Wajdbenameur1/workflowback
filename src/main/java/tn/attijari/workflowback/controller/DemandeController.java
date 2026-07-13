@@ -18,65 +18,61 @@ public class DemandeController {
 
     private final DemandeService demandeService;
 
+    @GetMapping("/admin-verif")
+    public List<DemandeDto> forAdminVerif() { return demandeService.findForAdminVerif(); }
+
+    @GetMapping("/admin-approb")
+    public List<DemandeDto> forAdminApprob() { return demandeService.findForAdminApprob(); }
+
+    @GetMapping("/validateur-structure")
+    public List<DemandeDto> forValidateur() { return demandeService.findForValidateurStructure(); }
+
+    @GetMapping("/validateur-structure/{userId}/mes-demandes")
+    public List<DemandeDto> forValidateurMesDemandes(@PathVariable Long userId) {
+        return demandeService.findForValidateurStructureDashboard(userId);
+    }
+
+    @GetMapping("/admin-approb/mes-demandes")
+    public List<DemandeDto> forAdminApprobMesDemandes() {
+        return demandeService.findForAdminApprobDashboard();
+    }
+
+    @GetMapping("/user/{userId}")
+    public List<DemandeDto> forUser(@PathVariable Long userId) { return demandeService.findByUser(userId); }
+
+    @GetMapping("/verificateur/{userId}")
+    public List<DemandeDto> forVerificateur(@PathVariable Long userId) { return demandeService.findByVerificateur(userId); }
+
+    @GetMapping("/{id}/detail")
+    public DemandeDetailDto detail(@PathVariable Long id) { return demandeService.getDetail(id); }
+
     @PostMapping
     public ResponseEntity<DemandeDto> create(@RequestBody CreateDemandeRequest req) {
         return ResponseEntity.status(HttpStatus.CREATED).body(demandeService.create(req));
     }
 
-    @GetMapping
-    public List<DemandeDto> findAll() {
-        return demandeService.findAll();
+    @PatchMapping("/{id}/valider-verif")
+    public ResponseEntity<DemandeDto> validerVerif(@PathVariable Long id) {
+        return ResponseEntity.ok(demandeService.validerParAdminVerif(id));
     }
 
-    @GetMapping("/{id}")
-    public DemandeDetailDto getDetail(@PathVariable Long id) {
-        return demandeService.getDetail(id);
+    @PatchMapping("/{id}/valider-approb")
+    public ResponseEntity<DemandeDto> validerApprob(@PathVariable Long id) {
+        return ResponseEntity.ok(demandeService.validerParAdminApprob(id));
     }
 
-    @GetMapping("/user/{userId}")
-    public List<DemandeDto> findByUser(@PathVariable Long userId) {
-        return demandeService.findByUser(userId);
+    @PatchMapping("/{id}/valider-verificateur")
+    public ResponseEntity<DemandeDto> validerVerificateur(@PathVariable Long id) {
+        return ResponseEntity.ok(demandeService.validerParVerificateur(id));
     }
 
-    /** Demandes visibles par un VALIDATEUR_STRUCTURE (ses profils métier liés) */
-    @GetMapping("/verificateur/{verificateurId}")
-    public List<DemandeDto> findByVerificateur(@PathVariable Long verificateurId) {
-        return demandeService.findByVerificateur(verificateurId);
+    @PatchMapping("/{id}/valider-structure")
+    public ResponseEntity<DemandeDto> validerStructure(@PathVariable Long id) {
+        return ResponseEntity.ok(demandeService.validerParValidateur(id));
     }
 
-    /** Demandes à traiter par l'ADMIN_VERIFICATEUR (statut = VALIDE_VERIFICATEUR) */
-    @GetMapping("/admin-verif")
-    public List<DemandeDto> findForAdminVerif() {
-        return demandeService.findForAdminVerif();
-    }
-
-    /** Demandes à traiter par l'ADMIN_APPROBATEUR (statut = VALIDE_ADMIN_VERIFICATEUR) */
-    @GetMapping("/admin-approb")
-    public List<DemandeDto> findForAdminApprob() {
-        return demandeService.findForAdminApprob();
-    }
-
-    /** Valider une demande par le VALIDATEUR_STRUCTURE */
-    @PutMapping("/{id}/valider-verificateur")
-    public DemandeDto validerParVerificateur(@PathVariable Long id) {
-        return demandeService.validerParVerificateur(id);
-    }
-
-    /** Valider une demande par l'ADMIN_VERIFICATEUR */
-    @PutMapping("/{id}/valider-admin-verif")
-    public DemandeDto validerParAdminVerif(@PathVariable Long id) {
-        return demandeService.validerParAdminVerif(id);
-    }
-
-    /** Valider une demande par l'ADMIN_APPROBATEUR (approbation finale → VALIDE) */
-    @PutMapping("/{id}/valider-admin-approb")
-    public DemandeDto validerParAdminApprob(@PathVariable Long id) {
-        return demandeService.validerParAdminApprob(id);
-    }
-
-    /** Rejeter une demande */
-    @PutMapping("/{id}/rejeter")
-    public DemandeDto rejeter(@PathVariable Long id) {
-        return demandeService.rejeter(id);
+    @PatchMapping("/{id}/rejeter")
+    public ResponseEntity<DemandeDto> rejeter(@PathVariable Long id) {
+        return ResponseEntity.ok(demandeService.rejeter(id));
     }
 }

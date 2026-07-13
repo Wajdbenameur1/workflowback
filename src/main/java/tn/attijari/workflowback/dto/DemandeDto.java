@@ -9,8 +9,11 @@ public record DemandeDto(
         Long id,
         TypeDemande type,
         DemandeStatus status,
-        LocalDateTime dateDemande,
         String partie,
         Long partieId,
-        Long userId
+        LocalDateTime dateDemande,
+        LocalDateTime dateApprobation,
+        Long userId,
+        String userNom,
+        String userPrenom
 ) {}

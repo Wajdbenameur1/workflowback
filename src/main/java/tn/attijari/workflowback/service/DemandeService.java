@@ -1,345 +1,405 @@
 package tn.attijari.workflowback.service;
 
 import lombok.RequiredArgsConstructor;
-import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tn.attijari.workflowback.dto.CreateDemandeRequest;
 import tn.attijari.workflowback.dto.DemandeDetailDto;
 import tn.attijari.workflowback.dto.DemandeDto;
-import tn.attijari.workflowback.dto.DemandeNotification;
 import tn.attijari.workflowback.entity.*;
 import tn.attijari.workflowback.entity.Enum.DemandeStatus;
+import tn.attijari.workflowback.entity.Enum.RoleType;
 import tn.attijari.workflowback.entity.Enum.TypeDemande;
 import tn.attijari.workflowback.repository.*;
 
 import java.time.LocalDateTime;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 @Service
 @RequiredArgsConstructor
-@Transactional
 public class DemandeService {
 
-    private final DemandeRepository     demandeRepository;
-    private final UserRepository        userRepository;
-    private final AgenceRepository      agenceRepository;
-    private final MarcheRepository      marcheRepository;
-    private final OperationRepository   operationRepository;
-    private final SpecialiteRepository  specialiteRepository;
-    private final ProduitRepository     produitRepository;
-    private final SegmentRepository     segmentRepository;
-    private final TableRepository       tableRepository;
-    private final AttributRepository    attributRepository;
-    private final SousSegmentRepository sousSegmentRepository;
-    private final SimpMessagingTemplate messagingTemplate;
+    private final DemandeRepository    demandeRepository;
+    private final UserRepository       userRepository;
+    private final AgenceRepository     agenceRepository;
+    private final OperationRepository  operationRepository;
+    private final SpecialiteRepository specialiteRepository;
+    private final ProduitRepository    produitRepository;
+    private final TableRepository      tableRepository;
+    private final MarcheRepository     marcheRepository;
+    private final NotificationService  notificationService;
 
-    // ── Création ────────────────────────────────────────────────
+    // ── Listes par rôle ─────────────────────────────────────────────
+
+    // Demandes validées par VALIDATEUR_STRUCTURE, en attente de l'Admin Vérificateur
+    public List<DemandeDto> findForAdminVerif() {
+        return demandeRepository.findByStatus(DemandeStatus.VALIDE_ADMIN_VERIFICATEUR)
+                .stream().map(this::toDto).toList();
+    }
+
+    // Demandes validées par Admin Vérificateur, en attente de l'Admin Approbateur
+    public List<DemandeDto> findForAdminApprob() {
+        return demandeRepository.findByStatus(DemandeStatus.VALIDE_ADMIN_APPROBATEUR)
+                .stream().map(this::toDto).toList();
+    }
+
+    // Demandes validées par Admin Approbateur, en attente du Validateur Structure (validation finale)
+    public List<DemandeDto> findForValidateurStructure() {
+        return demandeRepository.findByStatus(DemandeStatus.VALIDE_ADMIN_APPROBATEUR)
+                .stream().map(this::toDto).toList();
+    }
+
+    // VALIDATEUR_STRUCTURE : demandes à valider (ATTENTE de ses PM supervisés) + déjà validées par lui (VALIDE_ADMIN_VERIFICATEUR)
+    @Transactional(readOnly = true)
+    public List<DemandeDto> findForValidateurStructureDashboard(Long verificateurId) {
+        Users verif = userRepository.findByIdWithProfilsMetier(verificateurId)
+                .orElseThrow(() -> new RuntimeException("Utilisateur introuvable"));
+        if (verif.getRole() != RoleType.VALIDATEUR_STRUCTURE) return List.of();
+
+        List<Long> pmIds = verif.getProfilsMetier().stream().map(Users::getId).toList();
+        if (pmIds.isEmpty()) return List.of();
+
+        // ATTENTE (à valider) + VALIDE_ADMIN_VERIFICATEUR (déjà traitées) + REJETE
+        return demandeRepository.findByStatusIn(
+                List.of(DemandeStatus.ATTENTE, DemandeStatus.VALIDE_ADMIN_VERIFICATEUR, DemandeStatus.REJETE)
+        ).stream()
+                .filter(d -> d.getUser() != null && pmIds.contains(d.getUser().getId()))
+                .map(this::toDto).toList();
+    }
+
+    // ADMIN_APPROBATEUR : demandes à approuver (VALIDE_ADMIN_APPROBATEUR) + déjà approuvées (VALIDE) + rejetées
+    public List<DemandeDto> findForAdminApprobDashboard() {
+        return demandeRepository.findByStatusIn(
+                List.of(DemandeStatus.VALIDE_ADMIN_APPROBATEUR, DemandeStatus.VALIDE, DemandeStatus.REJETE)
+        ).stream().map(this::toDto).toList();
+    }
+
+    public List<DemandeDto> findByUser(Long userId) {
+        return demandeRepository.findByUserId(userId)
+                .stream().map(this::toDto).toList();
+    }
+
+    /** Demandes des profils métier supervisés par ce vérificateur */
+    @Transactional(readOnly = true)
+    public List<DemandeDto> findByVerificateur(Long verificateurId) {
+        Users verif = userRepository.findByIdWithProfilsMetier(verificateurId)
+                .orElseThrow(() -> new RuntimeException("Utilisateur introuvable"));
+        if (verif.getRole() != RoleType.VALIDATEUR_STRUCTURE) return List.of();
+
+        List<Long> pmIds = verif.getProfilsMetier().stream().map(Users::getId).toList();
+        if (pmIds.isEmpty()) return List.of();
+        return demandeRepository.findByStatus(DemandeStatus.ATTENTE).stream()
+                .filter(d -> d.getUser() != null && pmIds.contains(d.getUser().getId()))
+                .map(this::toDto).toList();
+    }
+
+    // ── Détail ───────────────────────────────────────────────────────
+
+    @Transactional
+    public DemandeDetailDto getDetail(Long id) {
+        Demande d = demandeRepository.findByIdWithUser(id)
+                .orElseThrow(() -> new RuntimeException("Demande introuvable : " + id));
+        return toDetailDto(d);
+    }
+
+    // ── Création ────────────────────────────────────────────────────
+
+    @Transactional
     public DemandeDto create(CreateDemandeRequest req) {
         Users user = userRepository.findById(req.userId())
                 .orElseThrow(() -> new RuntimeException("Utilisateur introuvable"));
 
         Demande demande = new Demande();
-        demande.setDateDemande(LocalDateTime.now());
-        demande.setStatus(DemandeStatus.ATTENTE);
         demande.setType(req.type());
+        demande.setStatus(DemandeStatus.ATTENTE);
+        demande.setDateDemande(LocalDateTime.now());
         demande.setUser(user);
 
-        Long resolvedPartieId = req.partieId();
-
-        if (req.type() == TypeDemande.AJOUT) {
-            resolvedPartieId = createEntite(req.partie(), req.formData(), req.attributs(),
-                    req.sousSegments(), req.segmentIds(), req.nouveauxSegments());
+        switch (req.partie()) {
+            case "agence"     -> demande.setAgence(buildOrFindAgence(req));
+            case "operation"  -> demande.setOperation(buildOrFindOperation(req));
+            case "specialite" -> demande.setSpecialite(buildOrFindSpecialite(req));
+            case "produit"    -> demande.setProduit(buildOrFindProduit(req));
+            case "table"      -> demande.setTable(buildOrFindTable(req));
+            case "marche"     -> demande.setMarche(buildOrFindMarche(req));
+            default -> throw new RuntimeException("Partie inconnue : " + req.partie());
         }
 
-        lierEntite(demande, req.partie(), resolvedPartieId);
         Demande saved = demandeRepository.save(demande);
-
-        // MODIFICATION table : faire glisser les noms
-        if (req.type() == TypeDemande.MODIFICATION && "table".equals(req.partie()) && req.formData() != null) {
-            tableRepository.findById(resolvedPartieId).ifPresent(t -> {
-                String nouveauNom = req.formData().get("nomNouvelle");
-                if (nouveauNom != null && !nouveauNom.isBlank()) {
-                    t.setNomAncien(t.getNomNouvelle() != null ? t.getNomNouvelle() : t.getNomAncien());
-                    t.setNomNouvelle(nouveauNom);
-                    tableRepository.save(t);
-                }
-            });
-        }
-
-        notify(saved);
-        return toDto(saved, req.partie(), resolvedPartieId);
+        // Notify concerned users: the requester and any profil metier supervisors
+        notifyConcernedUsersOnCreate(saved);
+        return toDto(saved);
     }
 
-    // ── Lecture ──────────────────────────────────────────────────
-    public List<DemandeDto> findByUser(Long userId) {
-        return demandeRepository.findAllWithRelations().stream()
-                .filter(d -> d.getUser() != null && d.getUser().getId().equals(userId))
-                .map(d -> toDto(d, resolvePartie(d), resolvePartieId(d)))
-                .toList();
+    // ── Actions ─────────────────────────────────────────────────────
+
+    @Transactional
+    public DemandeDto validerParAdminVerif(Long id) {
+        Demande d = getOrThrow(id);
+        d.setStatus(DemandeStatus.VALIDE_ADMIN_APPROBATEUR);
+        d.setDateApprobation(LocalDateTime.now());
+        Demande saved = demandeRepository.save(d);
+        notifyOnStatusChange(saved,
+                "Demande #D-" + id + " vérifiée",
+                "Votre demande a été validée par l'Admin Vérificateur.",
+                NotifyTarget.REQUESTER, NotifyTarget.ADMIN_APPROBATEUR);
+        return toDto(saved);
     }
 
-    public List<DemandeDto> findByVerificateur(Long verificateurId) {
-        Users verificateur = userRepository.findById(verificateurId)
-                .orElseThrow(() -> new RuntimeException("Vérificateur introuvable"));
-
-        List<Long> pmIds = verificateur.getProfilsMetier().stream()
-                .map(Users::getId).toList();
-
-        return demandeRepository.findAllWithRelations().stream()
-                .filter(d -> d.getUser() != null && pmIds.contains(d.getUser().getId()))
-                .map(d -> toDto(d, resolvePartie(d), resolvePartieId(d)))
-                .toList();
-    }
-
-    /** Retourne les demandes avec statut VALIDE_VERIFICATEUR pour l'admin vérificateur */
-    public List<DemandeDto> findForAdminVerif() {
-        return demandeRepository.findAllWithRelations().stream()
-                .filter(d -> d.getStatus() == DemandeStatus.VALIDE_VERIFICATEUR)
-                .map(d -> toDto(d, resolvePartie(d), resolvePartieId(d)))
-                .toList();
-    }
-
-    /** Retourne les demandes avec statut VALIDE_ADMIN_VERIFICATEUR pour l'admin approbateur */
-    public List<DemandeDto> findForAdminApprob() {
-        return demandeRepository.findAllWithRelations().stream()
-                .filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_VERIFICATEUR)
-                .map(d -> toDto(d, resolvePartie(d), resolvePartieId(d)))
-                .toList();
-    }
-
-    public List<DemandeDto> findAll() {
-        return demandeRepository.findAllWithRelations().stream()
-                .map(d -> toDto(d, resolvePartie(d), resolvePartieId(d)))
-                .toList();
-    }
-
-    public DemandeDetailDto getDetail(Long demandeId) {
-        Demande d = demandeRepository.findByIdWithRelations(demandeId)
-                .orElseThrow(() -> new RuntimeException("Demande introuvable"));
-        String nomPrenom = d.getUser() != null
-                ? d.getUser().getPrenom() + " " + d.getUser().getNom() : "";
-        return new DemandeDetailDto(
-                d.getId(), d.getType(), d.getStatus(), d.getDateDemande(),
-                resolvePartie(d), resolvePartieId(d),
-                d.getUser() != null ? d.getUser().getId() : null,
-                nomPrenom, buildEntiteData(d)
-        );
-    }
-
-    // ── Validation / Rejet ───────────────────────────────────────
-    public DemandeDto validerParVerificateur(Long demandeId) {
-        Demande d = demandeRepository.findByIdWithRelations(demandeId)
-                .orElseThrow(() -> new RuntimeException("Demande introuvable"));
-        d.setStatus(DemandeStatus.VALIDE_VERIFICATEUR);
-        demandeRepository.save(d);
-        notify(d);
-        return toDto(d, resolvePartie(d), resolvePartieId(d));
-    }
-
-    public DemandeDto validerParAdminVerif(Long demandeId) {
-        Demande d = demandeRepository.findByIdWithRelations(demandeId)
-                .orElseThrow(() -> new RuntimeException("Demande introuvable"));
-        d.setStatus(DemandeStatus.VALIDE_ADMIN_VERIFICATEUR);
-        demandeRepository.save(d);
-        notify(d);
-        return toDto(d, resolvePartie(d), resolvePartieId(d));
-    }
-
-    public DemandeDto validerParAdminApprob(Long demandeId) {
-        Demande d = demandeRepository.findByIdWithRelations(demandeId)
-                .orElseThrow(() -> new RuntimeException("Demande introuvable"));
+    @Transactional
+    public DemandeDto validerParAdminApprob(Long id) {
+        Demande d = getOrThrow(id);
         d.setStatus(DemandeStatus.VALIDE);
         d.setDateApprobation(LocalDateTime.now());
-        demandeRepository.save(d);
-        notify(d);
-        return toDto(d, resolvePartie(d), resolvePartieId(d));
+        Demande saved = demandeRepository.save(d);
+        notifyOnStatusChange(saved,
+                "Demande #D-" + id + " approuvée",
+                "Votre demande a été définitivement approuvée.",
+                NotifyTarget.REQUESTER, NotifyTarget.SUPERVISORS_OF_REQUESTER);
+        return toDto(saved);
     }
 
-    public DemandeDto rejeter(Long demandeId) {
-        Demande d = demandeRepository.findByIdWithRelations(demandeId)
-                .orElseThrow(() -> new RuntimeException("Demande introuvable"));
+    @Transactional
+    public DemandeDto validerParVerificateur(Long id) {
+        Demande d = getOrThrow(id);
+        d.setStatus(DemandeStatus.VALIDE_ADMIN_VERIFICATEUR);
+        d.setDateApprobation(LocalDateTime.now());
+        Demande saved = demandeRepository.save(d);
+        notifyOnStatusChange(saved,
+                "Demande #D-" + id + " transmise pour vérification",
+                "Votre demande a été transmise à l'Admin Vérificateur.",
+                NotifyTarget.REQUESTER, NotifyTarget.ADMIN_VERIFICATEUR);
+        return toDto(saved);
+    }
+
+    @Transactional
+    public DemandeDto validerParValidateur(Long id) {
+        Demande d = getOrThrow(id);
+        d.setStatus(DemandeStatus.VALIDE);
+        d.setDateApprobation(LocalDateTime.now());
+        Demande saved = demandeRepository.save(d);
+        notifyOnStatusChange(saved,
+                "Demande #D-" + id + " définitivement validée",
+                "Votre demande a été définitivement validée par le Validateur Structure.",
+                // notifier le demandeur + son profil métier superviseur
+                NotifyTarget.REQUESTER, NotifyTarget.SUPERVISORS_OF_REQUESTER);
+        return toDto(saved);
+    }
+
+    @Transactional
+    public DemandeDto rejeter(Long id) {
+        Demande d = getOrThrow(id);
         d.setStatus(DemandeStatus.REJETE);
-        demandeRepository.save(d);
-        notify(d);
-        return toDto(d, resolvePartie(d), resolvePartieId(d));
+        d.setDateApprobation(LocalDateTime.now());
+        Demande saved = demandeRepository.save(d);
+        notifyOnStatusChange(saved,
+                "Demande #D-" + id + " rejetée",
+                "Votre demande a été rejetée.",
+                // notifier le demandeur + tous les superviseurs concernés
+                NotifyTarget.REQUESTER, NotifyTarget.SUPERVISORS_OF_REQUESTER);
+        return toDto(saved);
     }
 
-    // ── Helpers ──────────────────────────────────────────────────
-    private Long createEntite(String partie, Map<String, String> data,
-                               List<Map<String, String>> attributs,
-                               List<Map<String, String>> sousSegments,
-                               List<Long> segmentIds,
-                               List<Map<String, String>> nouveauxSegments) {
-        if (data == null) return null;
-        return switch (partie.toLowerCase()) {
-            case "agence" -> {
-                Agence a = new Agence();
-                a.setCodeAgence(data.get("codeAgence")); a.setNom(data.get("nom"));
-                a.setDirection(data.get("direction"));   a.setGroupe(data.get("groupe"));
-                a.setAddress(data.get("address"));       a.setTelephone(data.get("telephone"));
-                yield agenceRepository.save(a).getId();
-            }
-            case "marche" -> {
-                Marche m = new Marche();
-                m.setLibelle(data.get("libelle"));
-                Marche saved = marcheRepository.save(m);
-                if (segmentIds != null) {
-                    for (Long sid : segmentIds) segmentRepository.findById(sid).ifPresent(s -> { s.setMarche(saved); segmentRepository.save(s); });
-                }
-                if (nouveauxSegments != null) {
-                    for (Map<String, String> ns : nouveauxSegments) {
-                        if (ns.get("code") == null || ns.get("code").isBlank()) continue;
-                        Segment seg = new Segment(); seg.setCode(ns.get("code")); seg.setLibelle(ns.get("libelle")); seg.setMarche(saved);
-                        Segment savedSeg = segmentRepository.save(seg);
-                        if (ns.get("sousCode") != null && !ns.get("sousCode").isBlank()) {
-                            SousSegment ss = new SousSegment(); ss.setCode(ns.get("sousCode")); ss.setLibelle(ns.get("sousLibelle")); ss.setSegment(savedSeg);
-                            sousSegmentRepository.save(ss);
-                        }
-                    }
-                }
-                yield saved.getId();
-            }
-            case "operation" -> {
-                Operation o = new Operation();
-                o.setCategorie(data.get("categorie")); o.setLibelle(data.get("libelle")); o.setCannaux(data.get("cannaux"));
-                yield operationRepository.save(o).getId();
-            }
-            case "specialite" -> {
-                Specialite s = new Specialite();
-                s.setCodeSpecialite(data.get("codeSpecialite")); s.setLibelle(data.get("libelle")); s.setRequette(data.get("requette"));
-                yield specialiteRepository.save(s).getId();
-            }
-            case "produit" -> {
-                Produit p = new Produit();
-                p.setLibelle(data.get("libelle")); p.setSousCategorie(data.get("sousCategorie"));
-                p.setConditionDeVente(data.get("conditionDeVente")); p.setCommentaire(data.get("commentaire"));
-                yield produitRepository.save(p).getId();
-            }
-            case "segment" -> {
-                Segment seg = new Segment(); seg.setCode(data.get("code")); seg.setLibelle(data.get("libelle"));
-                Segment saved = segmentRepository.save(seg);
-                if (sousSegments != null) {
-                    for (Map<String, String> ss : sousSegments) {
-                        if (ss.get("code") == null || ss.get("code").isBlank()) continue;
-                        SousSegment s = new SousSegment(); s.setCode(ss.get("code")); s.setLibelle(ss.get("libelle")); s.setSegment(saved);
-                        sousSegmentRepository.save(s);
-                    }
-                }
-                yield saved.getId();
-            }
-            case "table" -> {
-                Table t = new Table();
-                t.setNomAncien(data.getOrDefault("nomAncien", data.get("nomNouvelle")));
-                t.setNomNouvelle(data.get("nomNouvelle"));
-                Table saved = tableRepository.save(t);
-                if (attributs != null) {
-                    for (Map<String, String> attr : attributs) {
-                        if (attr.get("nom") == null || attr.get("nom").isBlank()) continue;
-                        Attribut a = new Attribut(); a.setNom(attr.get("nom")); a.setType(attr.get("type")); a.setTable(saved);
-                        attributRepository.save(a);
-                    }
-                }
-                yield saved.getId();
-            }
-            case "metier" -> null;
-            default -> throw new RuntimeException("Partie inconnue : " + partie);
-        };
+    // ── Notifications helpers ─────────────────────────────────────
+
+    private enum NotifyTarget {
+        REQUESTER,
+        ADMIN_VERIFICATEUR,
+        ADMIN_APPROBATEUR,
+        VALIDATEUR_STRUCTURE,
+        SUPERVISORS_OF_REQUESTER   // les VALIDATEUR_STRUCTURE qui supervisent le demandeur
     }
 
-    private void lierEntite(Demande demande, String partie, Long id) {
-        if (id == null) return;
-        switch (partie.toLowerCase()) {
-            case "agence"     -> demande.setAgence(agenceRepository.findById(id).orElseThrow());
-            case "marche"     -> demande.setMarche(marcheRepository.findById(id).orElseThrow());
-            case "operation"  -> demande.setOperation(operationRepository.findById(id).orElseThrow());
-            case "specialite" -> demande.setSpecialite(specialiteRepository.findById(id).orElseThrow());
-            case "produit"    -> demande.setProduit(produitRepository.findById(id).orElseThrow());
-            case "table"      -> demande.setTable(tableRepository.findById(id).orElseThrow());
-            default           -> { /* segment, metier : pas de FK directe */ }
+    /**
+     * Création de la demande : notifier le demandeur + les VALIDATEUR_STRUCTURE
+     * qui supervisent ce PROFIL_METIER + les ADMIN_VERIFICATEUR pour traitement.
+     */
+    private void notifyConcernedUsersOnCreate(Demande d) {
+        String title   = "Nouvelle demande #D-" + d.getId();
+        String message = "Une nouvelle demande a été soumise et nécessite votre validation.";
+
+        if (d.getUser() == null) return;
+
+        // 1. Notifier le demandeur lui-même
+        notificationService.createInternal(
+                d.getUser().getId(), title,
+                "Votre demande a été soumise avec succès.", "/profilMetier/mes-demandes");
+
+        // 2. Notifier les VALIDATEUR_STRUCTURE qui supervisent ce PROFIL_METIER
+        d.getUser().getVerificateurs().forEach(v ->
+                notificationService.createInternal(v.getId(), title, message, "/validateurStructure/validation-demandes"));
+
+        // 3. Notifier tous les ADMIN_VERIFICATEUR pour qu'ils traitent la demande
+        userRepository.findByRole(RoleType.ADMIN_VERIFICATEUR).forEach(admin ->
+                notificationService.createInternal(admin.getId(), title, message, "/adminVerif/validation-demandes"));
+    }
+
+    /**
+     * Changement de statut : notifier les cibles selon le contexte.
+     */
+    private void notifyOnStatusChange(Demande d, String title, String message, NotifyTarget... targets) {
+        if (d.getUser() == null) return;
+        Users requester = d.getUser();
+
+        for (NotifyTarget target : targets) {
+            switch (target) {
+                case REQUESTER ->
+                    notificationService.createInternal(
+                            requester.getId(), title, message, "/profilMetier/mes-demandes");
+
+                case ADMIN_VERIFICATEUR ->
+                    userRepository.findByRole(RoleType.ADMIN_VERIFICATEUR).forEach(u ->
+                            notificationService.createInternal(u.getId(), title, message, "/adminVerif/validation-demandes"));
+
+                case ADMIN_APPROBATEUR ->
+                    userRepository.findByRole(RoleType.ADMIN_APPROBATEUR).forEach(u ->
+                            notificationService.createInternal(u.getId(), title, message, "/adminApprob/mes-demandes"));
+
+                case VALIDATEUR_STRUCTURE ->
+                    userRepository.findByRole(RoleType.VALIDATEUR_STRUCTURE).forEach(u ->
+                            notificationService.createInternal(u.getId(), title, message, "/validateurStructure/validation-demandes"));
+
+                case SUPERVISORS_OF_REQUESTER ->
+                    requester.getVerificateurs().forEach(v ->
+                            notificationService.createInternal(v.getId(), title, message, "/validateurStructure/mes-demandes"));
+            }
         }
     }
 
-    private Map<String, Object> buildEntiteData(Demande d) {
-        if (d.getAgence() != null) {
-            var a = d.getAgence();
-            return java.util.Map.of(
-                "codeAgence", nvl(a.getCodeAgence()), "nom", nvl(a.getNom()),
-                "direction",  nvl(a.getDirection()),  "groupe",    nvl(a.getGroupe()),
-                "address",    nvl(a.getAddress()),    "telephone", nvl(a.getTelephone())
-            );
-        }
-        if (d.getMarche()    != null) return java.util.Map.of("libelle", nvl(d.getMarche().getLibelle()));
-        if (d.getOperation() != null) {
-            var o = d.getOperation();
-            return java.util.Map.of("categorie", nvl(o.getCategorie()), "libelle", nvl(o.getLibelle()), "cannaux", nvl(o.getCannaux()));
-        }
-        if (d.getSpecialite() != null) {
-            var s = d.getSpecialite();
-            return java.util.Map.of("codeSpecialite", nvl(s.getCodeSpecialite()), "libelle", nvl(s.getLibelle()), "requette", nvl(s.getRequette()));
-        }
-        if (d.getProduit() != null) {
-            var p = d.getProduit();
-            return java.util.Map.of("libelle", nvl(p.getLibelle()), "sousCategorie", nvl(p.getSousCategorie()),
-                "conditionDeVente", nvl(p.getConditionDeVente()), "commentaire", nvl(p.getCommentaire()));
-        }
-        if (d.getTable() != null) {
-            var t = d.getTable();
-            return java.util.Map.of("nomAncien", nvl(t.getNomAncien()), "nomNouvelle", nvl(t.getNomNouvelle()));
-        }
-        return java.util.Map.of();
+    private Demande getOrThrow(Long id) {
+        return demandeRepository.findByIdWithUser(id)
+                .orElseThrow(() -> new RuntimeException("Demande introuvable : " + id));
     }
 
-    private String nvl(String s) { return s != null ? s : ""; }
-
-    // ── Notification WebSocket ───────────────────────────────────
-    private void notify(Demande d) {
-        String partie = resolvePartie(d);
-        DemandeNotification notif = new DemandeNotification(
-                d.getId(), d.getType(), d.getStatus(), partie,
-                d.getUser() != null ? d.getUser().getId() : null,
-                LocalDateTime.now()
-        );
-        // Topic global (tous les rôles connectés)
-        messagingTemplate.convertAndSend("/topic/demandes", notif);
-        // Topics par statut pour cibler chaque rôle
-        switch (d.getStatus()) {
-            case ATTENTE                 -> messagingTemplate.convertAndSend("/topic/demandes/verificateur", notif);
-            case VALIDE_VERIFICATEUR     -> messagingTemplate.convertAndSend("/topic/demandes/admin-verif", notif);
-            case VALIDE_ADMIN_VERIFICATEUR -> messagingTemplate.convertAndSend("/topic/demandes/admin-approb", notif);
-            case VALIDE                  -> messagingTemplate.convertAndSend("/topic/demandes/valide", notif);
-            case REJETE                  -> messagingTemplate.convertAndSend("/topic/demandes/rejete", notif);
-        }
-        // Topic personnel pour le demandeur
-        if (d.getUser() != null) {
-            messagingTemplate.convertAndSend("/topic/demandes/user/" + d.getUser().getId(), notif);
-        }
-    }
-
-    private String resolvePartie(Demande d) {
+    private String detectPartie(Demande d) {
         if (d.getAgence()     != null) return "agence";
-        if (d.getMarche()     != null) return "marche";
         if (d.getOperation()  != null) return "operation";
         if (d.getSpecialite() != null) return "specialite";
         if (d.getProduit()    != null) return "produit";
         if (d.getTable()      != null) return "table";
-        return "metier";
+        if (d.getMarche()     != null) return "marche";
+        return "inconnu";
     }
 
-    private Long resolvePartieId(Demande d) {
+    private Long detectPartieId(Demande d) {
         if (d.getAgence()     != null) return d.getAgence().getId();
-        if (d.getMarche()     != null) return d.getMarche().getId();
         if (d.getOperation()  != null) return d.getOperation().getId();
         if (d.getSpecialite() != null) return d.getSpecialite().getId();
         if (d.getProduit()    != null) return d.getProduit().getId();
         if (d.getTable()      != null) return d.getTable().getId();
+        if (d.getMarche()     != null) return d.getMarche().getId();
         return null;
     }
 
-    private DemandeDto toDto(Demande d, String partie, Long partieId) {
-        return new DemandeDto(d.getId(), d.getType(), d.getStatus(),
-                d.getDateDemande(), partie, partieId,
-                d.getUser() != null ? d.getUser().getId() : null);
+    private DemandeDto toDto(Demande d) {
+        return new DemandeDto(
+                d.getId(), d.getType(), d.getStatus(),
+                detectPartie(d), detectPartieId(d),
+                d.getDateDemande(), d.getDateApprobation(),
+                d.getUser() != null ? d.getUser().getId()     : null,
+                d.getUser() != null ? d.getUser().getNom()    : "",
+                d.getUser() != null ? d.getUser().getPrenom() : ""
+        );
+    }
+
+    private DemandeDetailDto toDetailDto(Demande d) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        if (d.getAgence() != null) {
+            Agence a = d.getAgence();
+            data.put("codeAgence", a.getCodeAgence()); data.put("nom", a.getNom());
+            data.put("direction", a.getDirection()); data.put("groupe", a.getGroupe());
+            data.put("address", a.getAddress());
+        }
+        if (d.getOperation() != null) {
+            Operation o = d.getOperation();
+            data.put("categorie", o.getCategorie()); data.put("libelle", o.getLibelle());
+            data.put("cannaux", o.getCannaux());
+        }
+        if (d.getSpecialite() != null) {
+            Specialite s = d.getSpecialite();
+            data.put("codeSpecialite", s.getCodeSpecialite()); data.put("libelle", s.getLibelle());
+            data.put("requette", s.getRequette());
+        }
+        if (d.getProduit() != null) {
+            Produit p = d.getProduit();
+            data.put("libelle", p.getLibelle()); data.put("sousCategorie", p.getSousCategorie());
+            data.put("conditionDeVente", p.getConditionDeVente());
+        }
+        if (d.getTable() != null) {
+            Table t = d.getTable();
+            data.put("nomAncien", t.getNomAncien()); data.put("nomNouvelle", t.getNomNouvelle());
+        }
+        if (d.getMarche() != null) {
+            data.put("libelle", d.getMarche().getLibelle());
+        }
+        String nomPrenom = d.getUser() != null
+                ? d.getUser().getNom() + " " + d.getUser().getPrenom() : "";
+        return new DemandeDetailDto(
+                d.getId(), d.getType(), d.getStatus(), d.getDateDemande(),
+                detectPartie(d), detectPartieId(d),
+                d.getUser() != null ? d.getUser().getId() : null,
+                nomPrenom, data
+        );
+    }
+
+    // ── Builders entités (AJOUT) ─────────────────────────────────────
+
+    private Agence buildOrFindAgence(CreateDemandeRequest req) {
+        if (req.type() == TypeDemande.MODIFICATION && req.partieId() != null)
+            return agenceRepository.findById(req.partieId()).orElseThrow();
+        if (req.type() == TypeDemande.SUPPRESSION && req.partieId() != null)
+            return agenceRepository.findById(req.partieId()).orElseThrow();
+        Map<String, String> f = req.formData();
+        Agence a = new Agence();
+        a.setCodeAgence(f.get("codeAgence")); a.setNom(f.get("nom"));
+        a.setDirection(f.get("direction"));   a.setGroupe(f.get("groupe"));
+        a.setAddress(f.get("address"));
+        return agenceRepository.save(a);
+    }
+
+    private Operation buildOrFindOperation(CreateDemandeRequest req) {
+        if (req.type() != TypeDemande.AJOUT && req.partieId() != null)
+            return operationRepository.findById(req.partieId()).orElseThrow();
+        Map<String, String> f = req.formData();
+        Operation o = new Operation();
+        o.setCategorie(f.get("categorie")); o.setLibelle(f.get("libelle")); o.setCannaux(f.get("cannaux"));
+        return operationRepository.save(o);
+    }
+
+    private Specialite buildOrFindSpecialite(CreateDemandeRequest req) {
+        if (req.type() != TypeDemande.AJOUT && req.partieId() != null)
+            return specialiteRepository.findById(req.partieId()).orElseThrow();
+        Map<String, String> f = req.formData();
+        Specialite s = new Specialite();
+        s.setCodeSpecialite(f.get("codeSpecialite")); s.setLibelle(f.get("libelle")); s.setRequette(f.get("requette"));
+        return specialiteRepository.save(s);
+    }
+
+    private Produit buildOrFindProduit(CreateDemandeRequest req) {
+        if (req.type() != TypeDemande.AJOUT && req.partieId() != null)
+            return produitRepository.findById(req.partieId()).orElseThrow();
+        Map<String, String> f = req.formData();
+        Produit p = new Produit();
+        p.setLibelle(f.get("libelle")); p.setSousCategorie(f.get("sousCategorie"));
+        p.setConditionDeVente(f.get("conditionDeVente"));
+        return produitRepository.save(p);
+    }
+
+    private Table buildOrFindTable(CreateDemandeRequest req) {
+        if (req.type() != TypeDemande.AJOUT && req.partieId() != null)
+            return tableRepository.findById(req.partieId()).orElseThrow();
+        Map<String, String> f = req.formData();
+        Table t = new Table();
+        t.setNomAncien(f.get("nomAncien")); t.setNomNouvelle(f.get("nomNouvelle"));
+        return tableRepository.save(t);
+    }
+
+    private Marche buildOrFindMarche(CreateDemandeRequest req) {
+        if (req.type() != TypeDemande.AJOUT && req.partieId() != null)
+            return marcheRepository.findById(req.partieId()).orElseThrow();
+        Map<String, String> f = req.formData();
+        Marche m = new Marche();
+        m.setLibelle(f.get("libelle"));
+        return marcheRepository.save(m);
     }
 }

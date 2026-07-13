@@ -11,5 +11,5 @@ public record CreateUserRequest(
         String email,
         String password,
         RoleType role,
-        List<Long> profilsMetierIds   // pour VALIDATEUR_STRUCTURE uniquement
+        List<Long> profilsMetierIds
 ) {}
