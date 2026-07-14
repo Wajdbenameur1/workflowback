@@ -10,6 +10,7 @@ import tn.attijari.workflowback.dto.DemandeDto;
 import tn.attijari.workflowback.service.DemandeService;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/demandes")
@@ -17,6 +18,22 @@ import java.util.List;
 public class DemandeController {
 
     private final DemandeService demandeService;
+
+    @GetMapping("/stats/admin-verif")
+    public Map<String, Long> statsAdminVerif() { return demandeService.statsAdminVerif(); }
+
+    @GetMapping("/stats/admin-approb")
+    public Map<String, Long> statsAdminApprob() { return demandeService.statsAdminApprob(); }
+
+    @GetMapping("/stats/validateur-structure/{userId}")
+    public Map<String, Long> statsValidateurStructure(@PathVariable Long userId) {
+        return demandeService.statsValidateurStructure(userId);
+    }
+
+    @GetMapping("/stats/profil-metier/{userId}")
+    public Map<String, Long> statsProfileMetier(@PathVariable Long userId) {
+        return demandeService.statsProfileMetier(userId);
+    }
 
     @GetMapping("/admin-verif")
     public List<DemandeDto> forAdminVerif() { return demandeService.findForAdminVerif(); }

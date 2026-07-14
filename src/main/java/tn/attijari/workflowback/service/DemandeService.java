@@ -14,6 +14,7 @@ import tn.attijari.workflowback.repository.*;
 
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -72,6 +73,61 @@ public class DemandeService {
         return demandeRepository.findByStatusIn(
                 List.of(DemandeStatus.VALIDE_ADMIN_APPROBATEUR, DemandeStatus.VALIDE, DemandeStatus.REJETE)
         ).stream().map(this::toDto).toList();
+    }
+
+    // ── Statistiques ─────────────────────────────────────────────────
+
+    /** Stats globales pour AdminVerif */
+    public Map<String, Long> statsAdminVerif() {
+        List<Demande> all = demandeRepository.findAll();
+        Map<String, Long> stats = new LinkedHashMap<>();
+        stats.put("aVerifier",  all.stream().filter(d -> d.getStatus() == DemandeStatus.ATTENTE).count());
+        stats.put("verifiees",  all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_VERIFICATEUR || d.getStatus() == DemandeStatus.VALIDE_ADMIN_APPROBATEUR || d.getStatus() == DemandeStatus.VALIDE).count());
+        stats.put("enAttente",  all.stream().filter(d -> d.getStatus() == DemandeStatus.ATTENTE).count());
+        stats.put("rejetees",   all.stream().filter(d -> d.getStatus() == DemandeStatus.REJETE).count());
+        stats.put("total",      (long) all.size());
+        return stats;
+    }
+
+    /** Stats globales pour AdminApprob */
+    public Map<String, Long> statsAdminApprob() {
+        List<Demande> all = demandeRepository.findAll();
+        Map<String, Long> stats = new LinkedHashMap<>();
+        stats.put("aApprouver", all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_APPROBATEUR).count());
+        stats.put("approuvees", all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE).count());
+        stats.put("enCours",    all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_VERIFICATEUR).count());
+        stats.put("rejetees",   all.stream().filter(d -> d.getStatus() == DemandeStatus.REJETE).count());
+        stats.put("total",      (long) all.size());
+        return stats;
+    }
+
+    /** Stats pour ValidateurStructure (filtrées par ses PM) */
+    @Transactional(readOnly = true)
+    public Map<String, Long> statsValidateurStructure(Long userId) {
+        Users verif = userRepository.findByIdWithProfilsMetier(userId)
+                .orElseThrow(() -> new RuntimeException("Utilisateur introuvable"));
+        List<Long> pmIds = verif.getProfilsMetier().stream().map(Users::getId).toList();
+        List<Demande> all = demandeRepository.findAll().stream()
+                .filter(d -> d.getUser() != null && pmIds.contains(d.getUser().getId()))
+                .toList();
+        Map<String, Long> stats = new LinkedHashMap<>();
+        stats.put("aValider",      all.stream().filter(d -> d.getStatus() == DemandeStatus.ATTENTE).count());
+        stats.put("validees",      all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE).count());
+        stats.put("enAttente",     all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_VERIFICATEUR || d.getStatus() == DemandeStatus.VALIDE_ADMIN_APPROBATEUR).count());
+        stats.put("nonConformes",  all.stream().filter(d -> d.getStatus() == DemandeStatus.REJETE).count());
+        stats.put("total",         (long) all.size());
+        return stats;
+    }
+
+    /** Stats pour ProfileMetier (filtrées par userId) */
+    public Map<String, Long> statsProfileMetier(Long userId) {
+        List<Demande> all = demandeRepository.findByUserId(userId);
+        Map<String, Long> stats = new LinkedHashMap<>();
+        stats.put("total",    (long) all.size());
+        stats.put("enCours",  all.stream().filter(d -> d.getStatus() == DemandeStatus.ATTENTE || d.getStatus() == DemandeStatus.VALIDE_ADMIN_VERIFICATEUR || d.getStatus() == DemandeStatus.VALIDE_ADMIN_APPROBATEUR).count());
+        stats.put("validees", all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE).count());
+        stats.put("rejetees", all.stream().filter(d -> d.getStatus() == DemandeStatus.REJETE).count());
+        return stats;
     }
 
     public List<DemandeDto> findByUser(Long userId) {
