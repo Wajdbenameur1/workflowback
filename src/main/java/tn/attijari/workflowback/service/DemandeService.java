@@ -81,11 +81,25 @@ public class DemandeService {
     public Map<String, Long> statsAdminVerif() {
         List<Demande> all = demandeRepository.findAll();
         Map<String, Long> stats = new LinkedHashMap<>();
-        stats.put("aVerifier",  all.stream().filter(d -> d.getStatus() == DemandeStatus.ATTENTE).count());
-        stats.put("verifiees",  all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_VERIFICATEUR || d.getStatus() == DemandeStatus.VALIDE_ADMIN_APPROBATEUR || d.getStatus() == DemandeStatus.VALIDE).count());
-        stats.put("enAttente",  all.stream().filter(d -> d.getStatus() == DemandeStatus.ATTENTE).count());
-        stats.put("rejetees",   all.stream().filter(d -> d.getStatus() == DemandeStatus.REJETE).count());
-        stats.put("total",      (long) all.size());
+
+        long aVerifier = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_VERIFICATEUR).count();
+        long enAttenteStructure = all.stream().filter(d -> d.getStatus() == DemandeStatus.ATTENTE).count();
+        long enAttenteApprob = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_APPROBATEUR).count();
+        long validees = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE).count();
+        long rejetees = all.stream().filter(d -> d.getStatus() == DemandeStatus.REJETE).count();
+        long verifiees = enAttenteApprob + validees;
+
+        stats.put("total", (long) all.size());
+        stats.put("aVerifier", aVerifier);
+        stats.put("enAttenteStructure", enAttenteStructure);
+        stats.put("verifiees", verifiees);
+        stats.put("enAttenteApprob", enAttenteApprob);
+        stats.put("validees", validees);
+        stats.put("rejetees", rejetees);
+        stats.put("tauxValidation", all.size() > 0 ? (validees * 100 / all.size()) : 0);
+        stats.put("tauxRejet", all.size() > 0 ? (rejetees * 100 / all.size()) : 0);
+        stats.put("ceMois", countDemandesThisMonth(all));
+
         return stats;
     }
 
@@ -93,11 +107,21 @@ public class DemandeService {
     public Map<String, Long> statsAdminApprob() {
         List<Demande> all = demandeRepository.findAll();
         Map<String, Long> stats = new LinkedHashMap<>();
-        stats.put("aApprouver", all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_APPROBATEUR).count());
-        stats.put("approuvees", all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE).count());
-        stats.put("enCours",    all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_VERIFICATEUR).count());
-        stats.put("rejetees",   all.stream().filter(d -> d.getStatus() == DemandeStatus.REJETE).count());
-        stats.put("total",      (long) all.size());
+        
+        long aApprouver = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_APPROBATEUR).count();
+        long approuvees = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE).count();
+        long enCours = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_VERIFICATEUR).count();
+        long enAttente = all.stream().filter(d -> d.getStatus() == DemandeStatus.ATTENTE).count();
+        long rejetees = all.stream().filter(d -> d.getStatus() == DemandeStatus.REJETE).count();
+        
+        stats.put("aApprouver", aApprouver);
+        stats.put("approuvees", approuvees);
+        stats.put("enCours", enCours);
+        stats.put("enAttente", enAttente);
+        stats.put("rejetees", rejetees);
+        stats.put("total", (long) all.size());
+        stats.put("tauxApprobation", all.size() > 0 ? (approuvees * 100 / all.size()) : 0);
+        
         return stats;
     }
 
@@ -111,11 +135,21 @@ public class DemandeService {
                 .filter(d -> d.getUser() != null && pmIds.contains(d.getUser().getId()))
                 .toList();
         Map<String, Long> stats = new LinkedHashMap<>();
-        stats.put("aValider",      all.stream().filter(d -> d.getStatus() == DemandeStatus.ATTENTE).count());
-        stats.put("validees",      all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE).count());
-        stats.put("enAttente",     all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_VERIFICATEUR || d.getStatus() == DemandeStatus.VALIDE_ADMIN_APPROBATEUR).count());
-        stats.put("nonConformes",  all.stream().filter(d -> d.getStatus() == DemandeStatus.REJETE).count());
-        stats.put("total",         (long) all.size());
+        
+        long aValider = all.stream().filter(d -> d.getStatus() == DemandeStatus.ATTENTE).count();
+        long validees = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE).count();
+        long enAttenteVerif = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_VERIFICATEUR).count();
+        long enAttenteApprob = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_APPROBATEUR).count();
+        long nonConformes = all.stream().filter(d -> d.getStatus() == DemandeStatus.REJETE).count();
+        
+        stats.put("aValider", aValider);
+        stats.put("validees", validees);
+        stats.put("enAttenteVerif", enAttenteVerif);
+        stats.put("enAttenteApprob", enAttenteApprob);
+        stats.put("nonConformes", nonConformes);
+        stats.put("total", (long) all.size());
+        stats.put("tauxValidation", all.size() > 0 ? (validees * 100 / all.size()) : 0);
+        
         return stats;
     }
 
@@ -123,11 +157,91 @@ public class DemandeService {
     public Map<String, Long> statsProfileMetier(Long userId) {
         List<Demande> all = demandeRepository.findByUserId(userId);
         Map<String, Long> stats = new LinkedHashMap<>();
-        stats.put("total",    (long) all.size());
-        stats.put("enCours",  all.stream().filter(d -> d.getStatus() == DemandeStatus.ATTENTE || d.getStatus() == DemandeStatus.VALIDE_ADMIN_VERIFICATEUR || d.getStatus() == DemandeStatus.VALIDE_ADMIN_APPROBATEUR).count());
-        stats.put("validees", all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE).count());
-        stats.put("rejetees", all.stream().filter(d -> d.getStatus() == DemandeStatus.REJETE).count());
+        
+        long enCours = all.stream().filter(d -> d.getStatus() == DemandeStatus.ATTENTE || d.getStatus() == DemandeStatus.VALIDE_ADMIN_VERIFICATEUR || d.getStatus() == DemandeStatus.VALIDE_ADMIN_APPROBATEUR).count();
+        long validees = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE).count();
+        long rejetees = all.stream().filter(d -> d.getStatus() == DemandeStatus.REJETE).count();
+        
+        stats.put("total", (long) all.size());
+        stats.put("enCours", enCours);
+        stats.put("validees", validees);
+        stats.put("rejetees", rejetees);
+        stats.put("tauxSucces", all.size() > 0 ? (validees * 100 / all.size()) : 0);
+        
         return stats;
+    }
+
+    /** Stats mensuelles des demandes pour les 12 derniers mois */
+    public Map<String, Long> statsByMonth() {
+        List<Demande> all = demandeRepository.findAll();
+        LocalDateTime now = LocalDateTime.now();
+
+        Map<String, Long> monthlyStats = new LinkedHashMap<>();
+        String[] monthNames = {"Jan", "Fév", "Mar", "Avr", "Mai", "Jun", "Jul", "Aoû", "Sep", "Oct", "Nov", "Déc"};
+
+        for (int i = 11; i >= 0; i--) {
+            LocalDateTime monthStart = now.minusMonths(i).withDayOfMonth(1).withHour(0).withMinute(0).withSecond(0);
+            LocalDateTime monthEnd = monthStart.plusMonths(1).minusSeconds(1);
+
+            final LocalDateTime start = monthStart;
+            final LocalDateTime end = monthEnd;
+
+            long count = all.stream()
+                    .filter(d -> d.getDateDemande() != null)
+                    .filter(d -> !d.getDateDemande().isBefore(start))
+                    .filter(d -> !d.getDateDemande().isAfter(end))
+                    .count();
+
+            int monthIndex = monthStart.getMonthValue() - 1;
+            String yearShort = String.valueOf(monthStart.getYear()).substring(2);
+            monthlyStats.put(monthNames[monthIndex] + " " + yearShort, count);
+        }
+
+        return monthlyStats;
+    }
+
+    /** Répartition des demandes par entité (agence, produit, etc.) */
+    public Map<String, Long> statsByPartie() {
+        List<Demande> all = demandeRepository.findAll();
+        Map<String, Long> counts = new LinkedHashMap<>();
+        all.stream()
+                .collect(Collectors.groupingBy(this::detectPartie, Collectors.counting()))
+                .entrySet().stream()
+                .sorted(Map.Entry.<String, Long>comparingByValue().reversed())
+                .forEach(e -> counts.put(e.getKey(), e.getValue()));
+        return counts;
+    }
+
+    private long countDemandesThisMonth(List<Demande> all) {
+        LocalDateTime monthStart = LocalDateTime.now().withDayOfMonth(1).withHour(0).withMinute(0).withSecond(0);
+        LocalDateTime monthEnd = monthStart.plusMonths(1).minusSeconds(1);
+        return all.stream()
+                .filter(d -> d.getDateDemande() != null)
+                .filter(d -> !d.getDateDemande().isBefore(monthStart))
+                .filter(d -> !d.getDateDemande().isAfter(monthEnd))
+                .count();
+    }
+
+    /** Répartition des demandes par statut */
+    public Map<String, Long> statsByStatus() {
+        List<Demande> all = demandeRepository.findAll();
+        Map<String, Long> counts = new LinkedHashMap<>();
+        for (DemandeStatus s : DemandeStatus.values()) {
+            long c = all.stream().filter(d -> d.getStatus() == s).count();
+            counts.put(s.name(), c);
+        }
+        return counts;
+    }
+
+    /** Répartition des demandes par type */
+    public Map<String, Long> statsByType() {
+        List<Demande> all = demandeRepository.findAll();
+        Map<String, Long> counts = new LinkedHashMap<>();
+        for (TypeDemande t : TypeDemande.values()) {
+            long c = all.stream().filter(d -> d.getType() == t).count();
+            counts.put(t.name(), c);
+        }
+        return counts;
     }
 
     public List<DemandeDto> findByUser(Long userId) {

@@ -35,6 +35,20 @@ public class DemandeController {
         return demandeService.statsProfileMetier(userId);
     }
 
+    @GetMapping("/stats/monthly")
+    public Map<String, Long> statsByMonth() {
+        return demandeService.statsByMonth();
+    }
+
+    @GetMapping("/stats/status")
+    public Map<String, Long> statsByStatus() { return demandeService.statsByStatus(); }
+
+    @GetMapping("/stats/types")
+    public Map<String, Long> statsByType() { return demandeService.statsByType(); }
+
+    @GetMapping("/stats/parties")
+    public Map<String, Long> statsByPartie() { return demandeService.statsByPartie(); }
+
     @GetMapping("/admin-verif")
     public List<DemandeDto> forAdminVerif() { return demandeService.findForAdminVerif(); }
 
