@@ -11,6 +11,7 @@ public record DemandeDto(
         DemandeStatus status,
         String partie,
         Long partieId,
+        String partieNom,
         LocalDateTime dateDemande,
         LocalDateTime dateApprobation,
         Long userId,
