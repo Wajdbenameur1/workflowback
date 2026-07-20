@@ -33,18 +33,21 @@ public class DemandeService {
     // ── Listes par rôle ─────────────────────────────────────────────
 
     // Demandes validées par VALIDATEUR_STRUCTURE, en attente de l'Admin Vérificateur
+    @Transactional(readOnly = true)
     public List<DemandeDto> findForAdminVerif() {
         return demandeRepository.findByStatus(DemandeStatus.VALIDE_ADMIN_VERIFICATEUR)
                 .stream().map(this::toDto).toList();
     }
 
     // Demandes validées par Admin Vérificateur, en attente de l'Admin Approbateur
+    @Transactional(readOnly = true)
     public List<DemandeDto> findForAdminApprob() {
         return demandeRepository.findByStatus(DemandeStatus.VALIDE_ADMIN_APPROBATEUR)
                 .stream().map(this::toDto).toList();
     }
 
     // Demandes validées par Admin Approbateur, en attente du Validateur Structure (validation finale)
+    @Transactional(readOnly = true)
     public List<DemandeDto> findForValidateurStructure() {
         return demandeRepository.findByStatus(DemandeStatus.VALIDE_ADMIN_APPROBATEUR)
                 .stream().map(this::toDto).toList();
@@ -267,6 +270,7 @@ public class DemandeService {
         return counts;
     }
 
+    @Transactional(readOnly = true)
     public List<DemandeDto> findByUser(Long userId) {
         return demandeRepository.findByUserId(userId)
                 .stream().map(this::toDto).toList();
@@ -497,10 +501,20 @@ public class DemandeService {
         return null;
     }
 
+    private String detectPartieNom(Demande d) {
+        if (d.getAgence()     != null) return d.getAgence().getNom();
+        if (d.getOperation()  != null) return d.getOperation().getLibelle();
+        if (d.getSpecialite() != null) return d.getSpecialite().getLibelle();
+        if (d.getProduit()    != null) return d.getProduit().getLibelle();
+        if (d.getTable()      != null) return d.getTable().getNomNouvelle() != null ? d.getTable().getNomNouvelle() : d.getTable().getNomAncien();
+        if (d.getMarche()     != null) return d.getMarche().getLibelle();
+        return null;
+    }
+
     private DemandeDto toDto(Demande d) {
         return new DemandeDto(
                 d.getId(), d.getType(), d.getStatus(),
-                detectPartie(d), detectPartieId(d),
+                detectPartie(d), detectPartieId(d), detectPartieNom(d),
                 d.getDateDemande(), d.getDateApprobation(),
                 d.getUser() != null ? d.getUser().getId()     : null,
                 d.getUser() != null ? d.getUser().getNom()    : "",
