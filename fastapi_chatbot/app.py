@@ -20,15 +20,13 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from chatbot_engine import ChatbotEngine, fuzzy_contains, generate_natural_answer
+from db_chatbot_engine import ChatbotEngine, fuzzy_contains, generate_natural_answer
+from db_fallback import DbFallbackService
 
 # --------------------------------------------------------------------------------------
 # Configuration
 # --------------------------------------------------------------------------------------
 
-DATASET_PATH = os.environ.get(
-    "DATASET_PATH", os.path.join(os.path.dirname(__file__), "data", "dataset_referentiel_1000_par_table.xlsx")
-)
 ALLOWED_ORIGINS = os.environ.get("ALLOWED_ORIGINS", "http://localhost:4200").split(",")
 SESSION_TTL_MINUTES = 60
 
@@ -43,18 +41,13 @@ app.add_middleware(
 )
 
 engine: ChatbotEngine | None = None
+fallback_service = DbFallbackService()
 
 
 @app.on_event("startup")
 def _startup():
     global engine
-    if not os.path.exists(DATASET_PATH):
-        raise RuntimeError(
-            f"Fichier de données introuvable : {DATASET_PATH}. "
-            "Place le fichier dataset_referentiel_1000_par_table.xlsx dans le dossier data/, "
-            "ou règle la variable d'environnement DATASET_PATH."
-        )
-    engine = ChatbotEngine(DATASET_PATH)
+    engine = ChatbotEngine()
 
 
 # --------------------------------------------------------------------------------------
@@ -132,7 +125,8 @@ class ChatResponse(BaseModel):
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "tables": list(engine.data.keys()) if engine else []}
+    tables = getattr(engine, "tables", []) if engine else []
+    return {"status": "ok", "tables": tables}
 
 
 @app.post("/chat/start", response_model=ChatResponse)
@@ -170,8 +164,10 @@ def chat(req: ChatRequest):
         session["greeted"] = True
         prefix = random.choice(["Bonjour ! ", "Bonjour, ravi de t'aider. "])
 
-    # 3) question métier / guide applicatif -> moteur du notebook
-    result = engine.answer(q)
+    # 3) question métier / guide applicatif -> moteur basé base / fallback API Spring Boot
+    result = engine.answer(q) if engine else fallback_service.ask(q)
+    if not result.get("reponse") and engine is not None:
+        result = fallback_service.ask(q)
     session["history"].append({"question": q, "reponse": result["reponse"]})
     session["history"] = session["history"][-20:]  # on garde un historique borné
 
