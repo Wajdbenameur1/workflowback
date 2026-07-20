@@ -53,6 +53,10 @@ public class Demande {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JsonIgnore
+    private Users validateurStructure;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JsonIgnore
     private Agence agence;
     @ManyToOne(fetch = FetchType.LAZY)
     @JsonIgnore

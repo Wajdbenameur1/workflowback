@@ -68,12 +68,35 @@ public class DemandeService {
                 .map(this::toDto).toList();
     }
 
-    // ADMIN_APPROBATEUR : demandes à approuver (VALIDE_ADMIN_APPROBATEUR) + déjà approuvées (VALIDE) + rejetées
-    public List<DemandeDto> findForAdminApprobDashboard() {
-        return demandeRepository.findByStatusIn(
-                List.of(DemandeStatus.VALIDE_ADMIN_APPROBATEUR, DemandeStatus.VALIDE, DemandeStatus.REJETE)
-        ).stream().map(this::toDto).toList();
+    // VALIDATEUR_STRUCTURE : demandes validées par lui (validateurStructure field)
+    @Transactional(readOnly = true)
+    public List<DemandeDto> findValidatedByValidateurStructure(Long validateurId) {
+        return demandeRepository.findAll().stream()
+                .filter(d -> d.getValidateurStructure() != null && d.getValidateurStructure().getId().equals(validateurId))
+                .map(this::toDto).toList();
     }
+
+    // VALIDATEUR_STRUCTURE : demandes créées par lui (user field)
+    @Transactional(readOnly = true)
+    public List<DemandeDto> findByValidateurStructure(Long validateurId) {
+        return demandeRepository.findAll().stream()
+                .filter(d -> d.getUser() != null && d.getUser().getId().equals(validateurId))
+                .map(this::toDto).toList();
+    }
+
+    // ADMIN_APPROBATEUR : demandes à approuver (VALIDE_ADMIN_APPROBATEUR) + déjà approuvées (VALIDE) + rejetées
+  public List<DemandeDto> findForAdminApprobDashboard() {
+    return demandeRepository.findByStatusIn(
+      List.of(DemandeStatus.VALIDE_ADMIN_APPROBATEUR, DemandeStatus.VALIDE, DemandeStatus.REJETE)
+    ).stream().map(this::toDto).toList();
+  }
+
+  // ADMIN_VERIFICATEUR : demandes déjà vérifiées (VALIDE_ADMIN_APPROBATEUR, VALIDE, REJETE)
+  public List<DemandeDto> findForAdminVerifDashboard() {
+    return demandeRepository.findByStatusIn(
+      List.of(DemandeStatus.VALIDE_ADMIN_APPROBATEUR, DemandeStatus.VALIDE, DemandeStatus.REJETE)
+    ).stream().map(this::toDto).toList();
+  }
 
     // ── Statistiques ─────────────────────────────────────────────────
 
@@ -276,12 +299,17 @@ public class DemandeService {
 
     @Transactional
     public DemandeDto create(CreateDemandeRequest req) {
-        Users user = userRepository.findById(req.userId())
+        Users user = userRepository.findByIdWithProfilsMetier(req.userId())
                 .orElseThrow(() -> new RuntimeException("Utilisateur introuvable"));
 
         Demande demande = new Demande();
         demande.setType(req.type());
-        demande.setStatus(DemandeStatus.ATTENTE);
+        // Si c'est un VALIDATEUR_STRUCTURE qui crée la demande, statut direct VALIDE_ADMIN_VERIFICATEUR
+        if (user.getRole() == RoleType.VALIDATEUR_STRUCTURE) {
+            demande.setStatus(DemandeStatus.VALIDE_ADMIN_VERIFICATEUR);
+        } else {
+            demande.setStatus(DemandeStatus.ATTENTE);
+        }
         demande.setDateDemande(LocalDateTime.now());
         demande.setUser(user);
 
@@ -297,7 +325,7 @@ public class DemandeService {
 
         Demande saved = demandeRepository.save(demande);
         // Notify concerned users: the requester and any profil metier supervisors
-        notifyConcernedUsersOnCreate(saved);
+        notifyConcernedUsersOnCreate(saved, user);
         return toDto(saved);
     }
 
@@ -343,10 +371,13 @@ public class DemandeService {
     }
 
     @Transactional
-    public DemandeDto validerParValidateur(Long id) {
+    public DemandeDto validerParValidateur(Long id, Long validateurId) {
         Demande d = getOrThrow(id);
         d.setStatus(DemandeStatus.VALIDE);
         d.setDateApprobation(LocalDateTime.now());
+        Users validateur = userRepository.findById(validateurId)
+                .orElseThrow(() -> new RuntimeException("Validateur introuvable"));
+        d.setValidateurStructure(validateur);
         Demande saved = demandeRepository.save(d);
         notifyOnStatusChange(saved,
                 "Demande #D-" + id + " définitivement validée",
@@ -384,20 +415,25 @@ public class DemandeService {
      * Création de la demande : notifier le demandeur + les VALIDATEUR_STRUCTURE
      * qui supervisent ce PROFIL_METIER + les ADMIN_VERIFICATEUR pour traitement.
      */
-    private void notifyConcernedUsersOnCreate(Demande d) {
+    private void notifyConcernedUsersOnCreate(Demande d, Users user) {
         String title   = "Nouvelle demande #D-" + d.getId();
         String message = "Une nouvelle demande a été soumise et nécessite votre validation.";
 
-        if (d.getUser() == null) return;
+        if (user == null) return;
 
         // 1. Notifier le demandeur lui-même
+        String requesterRedirectPath = (user.getRole() == RoleType.VALIDATEUR_STRUCTURE) 
+                ? "/validateurStructure/mes-demandes" 
+                : "/profilMetier/mes-demandes";
         notificationService.createInternal(
-                d.getUser().getId(), title,
-                "Votre demande a été soumise avec succès.", "/profilMetier/mes-demandes");
+                user.getId(), title,
+                "Votre demande a été soumise avec succès.", requesterRedirectPath);
 
-        // 2. Notifier les VALIDATEUR_STRUCTURE qui supervisent ce PROFIL_METIER
-        d.getUser().getVerificateurs().forEach(v ->
-                notificationService.createInternal(v.getId(), title, message, "/validateurStructure/validation-demandes"));
+        // Si le demandeur n'est pas VALIDATEUR_STRUCTURE : notifier ses superviseurs
+        if (user.getRole() != RoleType.VALIDATEUR_STRUCTURE) {
+            user.getVerificateurs().forEach(v ->
+                    notificationService.createInternal(v.getId(), title, message, "/validateurStructure/validation-demandes"));
+        }
 
         // 3. Notifier tous les ADMIN_VERIFICATEUR pour qu'ils traitent la demande
         userRepository.findByRole(RoleType.ADMIN_VERIFICATEUR).forEach(admin ->

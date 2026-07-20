@@ -63,10 +63,25 @@ public class DemandeController {
         return demandeService.findForValidateurStructureDashboard(userId);
     }
 
-    @GetMapping("/admin-approb/mes-demandes")
-    public List<DemandeDto> forAdminApprobMesDemandes() {
-        return demandeService.findForAdminApprobDashboard();
+    @GetMapping("/validateur-structure/{userId}/validated")
+    public List<DemandeDto> validatedByValidateurStructure(@PathVariable Long userId) {
+        return demandeService.findValidatedByValidateurStructure(userId);
     }
+
+    @GetMapping("/validateur-structure/{userId}/created")
+    public List<DemandeDto> createdByValidateurStructure(@PathVariable Long userId) {
+        return demandeService.findByValidateurStructure(userId);
+    }
+
+    @GetMapping("/admin-approb/mes-demandes")
+  public List<DemandeDto> forAdminApprobMesDemandes() {
+    return demandeService.findForAdminApprobDashboard();
+  }
+
+  @GetMapping("/admin-verif/mes-demandes")
+  public List<DemandeDto> forAdminVerifMesDemandes() {
+    return demandeService.findForAdminVerifDashboard();
+  }
 
     @GetMapping("/user/{userId}")
     public List<DemandeDto> forUser(@PathVariable Long userId) { return demandeService.findByUser(userId); }
@@ -98,8 +113,9 @@ public class DemandeController {
     }
 
     @PatchMapping("/{id}/valider-structure")
-    public ResponseEntity<DemandeDto> validerStructure(@PathVariable Long id) {
-        return ResponseEntity.ok(demandeService.validerParValidateur(id));
+    public ResponseEntity<DemandeDto> validerStructure(@PathVariable Long id, @RequestBody Map<String, Long> request) {
+        Long validateurId = request.get("validateurId");
+        return ResponseEntity.ok(demandeService.validerParValidateur(id, validateurId));
     }
 
     @PatchMapping("/{id}/rejeter")
