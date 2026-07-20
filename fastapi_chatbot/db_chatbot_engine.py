@@ -252,6 +252,12 @@ class ChatbotEngine:
                 return self._answer_with_query(table, "status", "ATTENTE")
             if "valide" in normalize(q):
                 return self._answer_with_query(table, "status", "VALIDE")
+            if "rejete" in normalize(q) or "rejeté" in normalize(q):
+                return self._answer_with_query(table, "status", "REJETE")
+            if "valide_admin_verificateur" in normalize(q):
+                return self._answer_with_query(table, "status", "VALIDE_ADMIN_VERIFICATEUR")
+            if "valide_admin_approbateur" in normalize(q):
+                return self._answer_with_query(table, "status", "VALIDE_ADMIN_APPROBATEUR")
 
         if is_count:
             matched = self._count_rows(table)
