@@ -157,7 +157,8 @@ HELP_TRIGGERS = ["comment", "comment faire", "comment puis-je", "comment peut-on
                  "tutoriel", "aide-moi", "explique-moi", "explique moi", "aide"]
 
 ACTION_ALIASES = {
-    "ajouter": ["ajouter", "creer", "crée", "nouveau", "nouvelle", "enregistrer"],
+    "ajouter": ["ajouter", "creer", "crée", "nouveau", "nouvelle", "enregistrer", "faire"],
+    "créer": ["créer", "creer", "faire", "ajouter", "nouveau", "nouvelle"],
     "modifier": ["modifier", "changer", "mettre a jour", "editer", "éditer"],
     "supprimer": ["supprimer", "effacer", "retirer", "suspendre"],
     "valider": ["valider", "approuver", "confirmer"],
@@ -178,25 +179,38 @@ ENTITY_ALIASES = {
 # À personnaliser avec les vraies étapes de ton application Angular/Spring Boot.
 GUIDE_ANSWERS = {
     ("ajouter", "agence"): (
-        "Pour ajouter une agence, ouvre le module « Agences », clique sur « Nouvelle agence », "
-        "renseigne le code, l'adresse, la direction et le groupe, puis valide. "
-        "La création passe ensuite par le circuit de validation habituel (vérificateur puis approbateur)."
+        "Ah, pour ajouter une agence c'est super simple 😊 ! Ouvre la section « Agences », clique sur « Nouvelle agence », "
+        "remplis les champs (code, adresse, direction, groupe...), puis valide. "
+        "La demande va ensuite suivre le processus normal (vérifiée par un vérificateur puis approuvée par un approbateur)."
     ),
     ("ajouter", "produit"): (
-        "Pour ajouter un produit, va dans le module « Produits », clique sur « Nouveau produit », "
-        "renseigne le libellé, la sous-catégorie et la condition de vente, puis soumets la demande de création."
+        "Pour ajouter un produit, direction la section « Produits », clique sur « Nouveau produit », "
+        "remplis le libellé, la sous-catégorie et la condition de vente, puis soumets la demande !"
     ),
     ("ajouter", "utilisateur"): (
-        "Pour ajouter un utilisateur, rends-toi dans « Utilisateurs », clique sur « Nouvel utilisateur », "
-        "renseigne son nom, prénom, email et rôle (Profil métier, Vérificateur, Approbateur ou Validateur structure)."
+        "Pour ajouter un utilisateur, vas dans « Utilisateurs », clique sur « Nouvel utilisateur », "
+        "remplis son nom, prénom, email et rôle (Profil métier, Vérificateur, Approbateur ou Validateur structure) !"
     ),
     ("valider", "demande"): (
-        "Pour valider une demande, ouvre « Demandes en attente », sélectionne la demande, vérifie les informations "
-        "puis clique sur « Valider ». Selon ton rôle, elle passera à l'étape suivante (vérificateur -> approbateur)."
+        "Pour valider une demande, ouvre « Demandes en attente », sélectionne celle que tu veux vérifier, "
+        "vérifie toutes les informations, puis clique sur « Valider ». Selon ton rôle, elle ira à l'étape suivante (ex: vérificateur -> approbateur)."
     ),
     ("rechercher", "demande"): (
-        "Pour retrouver une demande, va dans « Demandes », utilise les filtres par statut, type ou agence, "
-        "ou pose-moi directement une question comme « liste des demandes en statut ATTENTE »."
+        "Pour retrouver une demande, va dans « Demandes », utilise les filtres par statut, type ou agence ! "
+        "Tu peux aussi me demander directement, comme « montre-moi les demandes en statut ATTENTE » !"
+    ),
+    ("ajouter", "demande"): (
+        "Pour créer une demande, c'est super simple 😊 ! Ouvre la section « Nouvelle demande », "
+        "choisis le type et la partie concernée, remplis les informations demandées, puis valide ta saisie. "
+        "La demande va ensuite suivre le workflow de validation !"
+    ),
+    ("faire", "demande"): (
+        "Pour faire une demande, ouvres la section « Nouvelle demande », choisis le type et la partie concernée, "
+        "remplis les champs, puis valide ! La demande va être traitée selon le workflow 😊 !"
+    ),
+    ("créer", "demande"): (
+        "Pour créer une demande, vas dans « Nouvelle demande », sélectionne le type et la partie concernée, "
+        "remplis les informations, puis valide ! La demande va suivre le circuit de validation !"
     ),
 }
 
@@ -351,6 +365,8 @@ class ChatbotEngine:
 
     def detect_aggregate(self, q):
         q_norm = normalize(q)
+        if "pourcentage" in q_norm or "%" in q or "taux" in q_norm:
+            return {"type": "percentage"}
         if "moyenne" in q_norm or "moyen" in q_norm:
             return {"type": "mean"}
         if "somme" in q_norm or ("total" in q_norm and "au total" not in q_norm):
@@ -489,6 +505,13 @@ class ChatbotEngine:
             agg_type = spec["aggregate"]["type"]
             if agg_type == "count":
                 return {"matched": matched, "rows": [{"result": matched}]}
+            if agg_type == "percentage":
+                # Calculer le pourcentage par rapport à l'ensemble de la table
+                total_total = len(self.data[spec["table"]])
+                if total_total == 0:
+                    return {"matched": matched, "rows": [{"percentage": 0, "count": matched, "total": 0}]}
+                percentage = (matched / total_total) * 100
+                return {"matched": matched, "rows": [{"percentage": percentage, "count": matched, "total": total_total}]}
             numeric_cols = df.select_dtypes("number").columns.tolist()
             if not numeric_cols:
                 return {"matched": matched, "rows": [{"result": matched}]}
@@ -581,9 +604,9 @@ INTRO_COUNT = [
 ]
 
 NO_RESULT = [
-    "Je n'ai trouvé aucun résultat pour cette question. Tu peux essayer de reformuler ou vérifier l'orthographe.",
-    "Aucune donnée ne correspond à ta demande. N'hésite pas à préciser (nom, statut, agence...).",
-    "Je n'ai rien trouvé de correspondant. Peux-tu préciser ta question ?",
+    "Hmm, je n'ai pas trouvé de résultat qui correspond à ta demande 😊 Tu peux essayer de reformuler ou vérifier l'orthographe ?",
+    "Désolé, je n'ai rien trouvé pour ça. Peux-tu préciser un peu plus (nom, statut, agence...) ?",
+    "Je ne vois pas de données qui correspondent. Essaie une autre formulation !",
 ]
 
 
@@ -601,18 +624,34 @@ def generate_natural_answer(question: str, spec: dict, result: dict) -> str:
     if not rows:
         return random.choice(NO_RESULT)
 
+    # cas : pourcentage -> une seule ligne avec "percentage", "count" et "total"
+    if len(rows) == 1 and "percentage" in rows[0]:
+        percentage = round(rows[0]["percentage"], 1)
+        count = rows[0]["count"]
+        total = rows[0]["total"]
+        table = spec.get("table", "")
+        # Déterminer le filtre pour la phrase naturelle
+        filter_type = None
+        for f in spec.get("filters", []):
+            if f["field"] == "type":
+                filter_type = f["value"].lower()
+                break
+        if filter_type:
+            return f"{random.choice(INTRO_COUNT)}**{percentage}%** des {table}s sont de type « {filter_type} » ({count} sur {total} au total) 😊 !"
+        else:
+            return f"{random.choice(INTRO_COUNT)}**{percentage}%** des {table}s correspondent à ta demande ({count} sur {total} au total) 😊 !"
     # cas : agrégat simple (count/sum/mean/max/min) -> une seule ligne avec "result"
     if len(rows) == 1 and "result" in rows[0]:
         val = _format_value(rows[0]["result"])
         agg_type = (spec.get("aggregate") or {}).get("type", "count")
         table = spec.get("table", "")
         phrase = {
-            "count": f"{random.choice(INTRO_COUNT)}il y a {val} résultat(s) pour « {table} ».",
-            "sum": f"{random.choice(INTRO_COUNT)}la somme demandée est de {val}.",
-            "mean": f"{random.choice(INTRO_COUNT)}la moyenne demandée est de {val}.",
-            "max": f"{random.choice(INTRO_COUNT)}la valeur maximale est de {val}.",
-            "min": f"{random.choice(INTRO_COUNT)}la valeur minimale est de {val}.",
-        }.get(agg_type, f"Résultat : {val}.")
+            "count": f"{random.choice(INTRO_COUNT)}il y a **{val}** {table}s en tout !",
+            "sum": f"{random.choice(INTRO_COUNT)}la somme demandée est de **{val}**.",
+            "mean": f"{random.choice(INTRO_COUNT)}la moyenne est de **{val}** environ.",
+            "max": f"{random.choice(INTRO_COUNT)}la valeur maximale est **{val}**.",
+            "min": f"{random.choice(INTRO_COUNT)}la valeur minimale est **{val}**.",
+        }.get(agg_type, f"Voilà le résultat : **{val}** !")
         return phrase
 
     # cas : regroupement (group_by) -> liste "clé : count"
@@ -621,22 +660,22 @@ def generate_natural_answer(question: str, spec: dict, result: dict) -> str:
         lines = []
         for r in rows[:10]:
             key = r.get(gcol, "?")
-            lines.append(f"- {key} : {r['count']}")
-        suffix = f"\n… et {len(rows) - 10} autre(s) catégorie(s)." if len(rows) > 10 else ""
+            lines.append(f"- {key} : **{r['count']}**")
+        suffix = f"\n… et {len(rows) - 10} autres catégories !" if len(rows) > 10 else ""
         return f"{random.choice(INTRO_LIST)}\n" + "\n".join(lines) + suffix
 
     # cas : une seule ligne de détail -> phrase fluide "champ : valeur, champ : valeur"
     if len(rows) == 1:
-        parts = [f"{k} : {v}" for k, v in rows[0].items()]
-        return f"{random.choice(INTRO_SINGLE)} " + " · ".join(parts) + "."
+        parts = [f"**{k}** : {v}" for k, v in rows[0].items()]
+        return f"{random.choice(INTRO_SINGLE)} " + " • ".join(parts) + "."
 
     # cas général : plusieurs lignes -> liste à puces, limitée à 10 + total
     lines = []
     for r in rows[:10]:
-        parts = [f"{k} : {v}" for k, v in r.items()]
-        lines.append("- " + " · ".join(parts))
-    suffix = f"\n… et {len(rows) - 10} autre(s) résultat(s)." if len(rows) > 10 else ""
-    return f"J'ai trouvé {len(rows)} résultat(s). {random.choice(INTRO_LIST)}\n" + "\n".join(lines) + suffix
+        parts = [f"**{k}** : {v}" for k, v in r.items()]
+        lines.append("- " + " • ".join(parts))
+    suffix = f"\n… et {len(rows) - 10} autres résultats !" if len(rows) > 10 else ""
+    return f"J'ai trouvé **{len(rows)}** résultats. {random.choice(INTRO_LIST)}\n" + "\n".join(lines) + suffix
 
 
 # --------------------------------------------------------------------------------------

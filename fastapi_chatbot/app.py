@@ -6,7 +6,7 @@ Lancer en local :
     uvicorn app:app --host 0.0.0.0 --port 8000 --reload
 
 Variables d'environnement :
-    DATASET_PATH       chemin vers le fichier xlsx (défaut: ./data/dataset_referentiel_1000_par_table.xlsx)
+    DB_HOST, DB_NAME, DB_USER, DB_PASSWORD  Paramètres de connexion PostgreSQL
     ALLOWED_ORIGINS     origines CORS autorisées, séparées par des virgules
                          (défaut: http://localhost:4200 -> Angular en dev)
 """
@@ -20,7 +20,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from db_chatbot_engine import ChatbotEngine, fuzzy_contains, generate_natural_answer
+from db_chatbot_engine import ChatbotEngine, fuzzy_contains
 from db_fallback import DbFallbackService
 
 # --------------------------------------------------------------------------------------
@@ -80,21 +80,20 @@ THANKS = ["merci", "merci beaucoup", "thanks"]
 GOODBYE = ["au revoir", "bye", "a bientot", "à bientôt", "stop", "exit", "quit"]
 
 GREETING_REPLIES = [
-    "Bonjour 👋 Je suis l'assistant référentiel bancaire. Pose-moi une question sur les agences, "
-    "produits, opérations, utilisateurs, demandes... ou demande-moi comment utiliser l'application.",
-    "Bonjour ! Ravi de t'aider aujourd'hui. Que veux-tu savoir sur le référentiel (agences, produits, "
-    "demandes, utilisateurs...) ?",
+    "Bonjour 👋 Je suis ton assistant référentiel bancaire ! Pose-moi n'importe quelle question sur les agences, "
+    "produits, opérations, utilisateurs, demandes... ou demande-moi comment utiliser l'application 😊 !",
+    "Salut ! Ravi de t'aider aujourd'hui ! Que veux-tu savoir ou faire (agences, produits, demandes...) ?",
 ]
 
 THANKS_REPLIES = [
-    "Avec plaisir 😊 Autre chose ?",
-    "De rien, je suis là si tu as d'autres questions.",
-    "Content d'avoir pu aider ! N'hésite pas si tu as besoin d'autre chose.",
+    "Avec plaisir 😊 ! Tu as d'autres questions ?",
+    "De rien ! Je suis là si tu as besoin d'autre chose !",
+    "Content de t'avoir aidé ! N'hésite pas !",
 ]
 
 GOODBYE_REPLIES = [
-    "Au revoir, bonne continuation !",
-    "À bientôt, n'hésite pas à revenir si tu as d'autres questions !",
+    "Au revoir ! Bonne continuation ! 😊",
+    "À bientôt ! Reviens si tu as d'autres questions !",
 ]
 
 
@@ -115,6 +114,7 @@ class ChatRequest(BaseModel):
 class ChatResponse(BaseModel):
     session_id: str
     reponse: str
+    reponse_html: str | None = None
     table: str | None = None
     matched: int | None = None
 
@@ -126,7 +126,7 @@ class ChatResponse(BaseModel):
 @app.get("/health")
 def health():
     tables = getattr(engine, "tables", []) if engine else []
-    return {"status": "ok", "tables": tables}
+    return {"status": "ok", "tables": tables, "db_connected": engine is not None and engine.connection is not None}
 
 
 @app.post("/chat/start", response_model=ChatResponse)
@@ -135,7 +135,8 @@ def chat_start(session_id: str | None = None):
     de bienvenue avant qu'il n'ait tapé quoi que ce soit."""
     sid = _get_or_create_session(session_id)
     SESSIONS[sid]["greeted"] = True
-    return ChatResponse(session_id=sid, reponse=random.choice(GREETING_REPLIES))
+    reply = random.choice(GREETING_REPLIES)
+    return ChatResponse(session_id=sid, reponse=reply, reponse_html=reply)
 
 
 @app.post("/chat", response_model=ChatResponse)
@@ -152,11 +153,14 @@ def chat(req: ChatRequest):
     # 1) petite conversation : salutations / remerciements / au revoir
     if _is_one_of(q, GREETINGS):
         session["greeted"] = True
-        return ChatResponse(session_id=sid, reponse=random.choice(GREETING_REPLIES))
+        reply = random.choice(GREETING_REPLIES)
+        return ChatResponse(session_id=sid, reponse=reply, reponse_html=reply)
     if _is_one_of(q, THANKS):
-        return ChatResponse(session_id=sid, reponse=random.choice(THANKS_REPLIES))
+        reply = random.choice(THANKS_REPLIES)
+        return ChatResponse(session_id=sid, reponse=reply, reponse_html=reply)
     if _is_one_of(q, GOODBYE):
-        return ChatResponse(session_id=sid, reponse=random.choice(GOODBYE_REPLIES))
+        reply = random.choice(GOODBYE_REPLIES)
+        return ChatResponse(session_id=sid, reponse=reply, reponse_html=reply)
 
     # 2) premier message "réel" de la session -> on préfixe par une salutation
     prefix = ""
@@ -174,6 +178,7 @@ def chat(req: ChatRequest):
     return ChatResponse(
         session_id=sid,
         reponse=prefix + result["reponse"],
+        reponse_html=prefix + result.get("reponse_html", result["reponse"]),
         table=result["table"],
         matched=result["matched"],
     )

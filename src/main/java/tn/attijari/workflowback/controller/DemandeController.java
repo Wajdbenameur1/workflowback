@@ -19,6 +19,11 @@ public class DemandeController {
 
     private final DemandeService demandeService;
 
+    @GetMapping
+    public List<DemandeDto> getAll() {
+        return demandeService.findAll();
+    }
+
     @GetMapping("/stats/admin-verif")
     public Map<String, Long> statsAdminVerif() { return demandeService.statsAdminVerif(); }
 

@@ -30,7 +30,11 @@ public class DemandeService {
     private final MarcheRepository     marcheRepository;
     private final NotificationService  notificationService;
 
-    // ── Listes par rôle ─────────────────────────────────────────────
+    // ── Listes par rôle ──────────────────────────────────────────────
+
+    public List<DemandeDto> findAll() {
+        return demandeRepository.findAll().stream().map(this::toDto).toList();
+    }
 
     // Demandes validées par VALIDATEUR_STRUCTURE, en attente de l'Admin Vérificateur
     @Transactional(readOnly = true)
