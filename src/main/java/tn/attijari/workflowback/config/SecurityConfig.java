@@ -45,6 +45,8 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 .anyRequest().permitAll()
             );
+        // Note: For full Windows Authentication (Kerberos/NTLM), you'd need to configure SPNEGO here
+        // For now, we allow the frontend to send credentials, and the AuthController handles the Principal
         return http.build();
     }
 }

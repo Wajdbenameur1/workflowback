@@ -18,7 +18,7 @@ public class AuthService {
     private final UserRepository  userRepository;
     private final PasswordEncoder passwordEncoder;
 
-    // ── Login ────────────────────────────────────────────────────────
+    // ── Login with email/password ────────────────────────────────────
     public LoginResponse login(LoginRequest req) {
         Users user = userRepository.findByEmail(req.email())
                 .orElseThrow(() -> new RuntimeException("Email ou mot de passe incorrect"));
@@ -26,6 +26,20 @@ public class AuthService {
         if (!passwordEncoder.matches(req.password(), user.getPassword())) {
             throw new RuntimeException("Email ou mot de passe incorrect");
         }
+
+        return new LoginResponse(
+                user.getId(),
+                user.getNom(),
+                user.getPrenom(),
+                user.getEmail(),
+                user.getRole()
+        );
+    }
+
+    // ── Login with Windows username ──────────────────────────────────
+    public LoginResponse loginWithUsername(String username) {
+        Users user = userRepository.findByUsername(username)
+                .orElseThrow(() -> new RuntimeException("Utilisateur introuvable pour ce username : " + username));
 
         return new LoginResponse(
                 user.getId(),

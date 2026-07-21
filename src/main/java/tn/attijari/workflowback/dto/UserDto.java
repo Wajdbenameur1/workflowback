@@ -10,6 +10,7 @@ public record UserDto(
         String prenom,
         String post,
         String email,
+        String username,
         RoleType role,
         List<Long> profilsMetierIds
 ) {}
