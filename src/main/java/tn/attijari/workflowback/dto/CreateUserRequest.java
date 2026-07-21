@@ -10,6 +10,7 @@ public record CreateUserRequest(
         String post,
         String email,
         String password,
+        String username,
         RoleType role,
         List<Long> profilsMetierIds
 ) {}

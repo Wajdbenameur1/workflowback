@@ -25,6 +25,7 @@ public class Users {
     private String post;
     private String email;
     private String password;
+    private String username;
 
     @Enumerated(EnumType.STRING)
     private RoleType role;

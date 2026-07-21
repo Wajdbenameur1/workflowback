@@ -44,7 +44,8 @@ public class UserService {
         Users user = Users.builder()
                 .nom(req.nom()).prenom(req.prenom()).post(req.post())
                 .email(req.email())
-                .password(passwordEncoder.encode(req.password()))
+                .username(req.username())
+                .password(req.password() != null ? passwordEncoder.encode(req.password()) : null)
                 .role(req.role())
                 .build();
 
@@ -67,7 +68,12 @@ public class UserService {
         user.setPrenom(req.prenom());
         user.setPost(req.post());
         user.setEmail(req.email());
+        user.setUsername(req.username());
         user.setRole(req.role());
+
+        if (req.password() != null) {
+            user.setPassword(passwordEncoder.encode(req.password()));
+        }
 
         if (req.role() == RoleType.VALIDATEUR_STRUCTURE && req.profilsMetierIds() != null) {
             user.setProfilsMetier(userRepository.findAllById(req.profilsMetierIds()));
@@ -81,6 +87,6 @@ public class UserService {
         List<Long> pmIds = u.getProfilsMetier() != null
                 ? u.getProfilsMetier().stream().map(Users::getId).toList()
                 : new ArrayList<>();
-        return new UserDto(u.getId(), u.getNom(), u.getPrenom(), u.getPost(), u.getEmail(), u.getRole(), pmIds);
+        return new UserDto(u.getId(), u.getNom(), u.getPrenom(), u.getPost(), u.getEmail(), u.getUsername(), u.getRole(), pmIds);
     }
 }
