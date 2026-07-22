@@ -80,9 +80,9 @@ THANKS = ["merci", "merci beaucoup", "thanks"]
 GOODBYE = ["au revoir", "bye", "a bientot", "à bientôt", "stop", "exit", "quit"]
 
 GREETING_REPLIES = [
-    "Bonjour 👋 Je suis ton assistant référentiel bancaire ! Pose-moi n'importe quelle question sur les agences, "
-    "produits, opérations, utilisateurs, demandes... ou demande-moi comment utiliser l'application 😊 !",
-    "Salut ! Ravi de t'aider aujourd'hui ! Que veux-tu savoir ou faire (agences, produits, demandes...) ?",
+    "Bonjour 👋 Je suis ton assistant de l'application Workflow Attijari. Je réponds aux questions sur les écrans, "
+    "les rôles, les demandes, les validations, les utilisateurs et les référentiels de l'app 😊.",
+    "Salut ! Je peux t'aider sur le fonctionnement de l'application, le circuit des demandes et les données métier disponibles.",
 ]
 
 THANKS_REPLIES = [
