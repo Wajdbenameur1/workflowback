@@ -17,7 +17,7 @@ public class Gestionnaire {
     private Long id;
 
     private String codeGestionnaire;
-
+    private String nomGestionnaire;
     private String mission;
 
     @ManyToOne(fetch = FetchType.LAZY)

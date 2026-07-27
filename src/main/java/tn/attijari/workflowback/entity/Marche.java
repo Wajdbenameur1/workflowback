@@ -26,6 +26,10 @@ public class Marche {
     private List<Demande> demandes;
 
     @OneToMany(mappedBy = "marche")
+    @JsonIgnore
     private List<Segment> segments;
+    @OneToMany
+    private List<Client> clients;
+
 }
 

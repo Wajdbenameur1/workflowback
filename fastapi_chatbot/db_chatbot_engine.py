@@ -578,21 +578,42 @@ class ChatbotEngine:
                         date_str = None
                 
                 # Extract name from question (for filtering by user)
-                name_keywords = ["de user", "crees par", "créés par", "de", "par"]
+                # Strategy: find the LAST occurrence of a name-introducing keyword
+                # ("de", "par", etc.) and take everything after it as the name.
+                # This correctly handles "liste de demande de feryel" → "feryel".
+                name_keywords = ["de user", "crees par", "cree par", "créés par", "cree par", "par"]
                 name = None
                 words = q_normalized.split()
-                for i in range(len(words)):
-                    for kw in name_keywords:
-                        kw_parts = kw.split()
-                        if i + len(kw_parts) <= len(words):
-                            if all(w in words[i:i+len(kw_parts)] for w in kw_parts):
-                                # The name comes after the keyword
-                                possible_name = ' '.join(words[i+len(kw_parts):])
-                                if possible_name:
-                                    name = possible_name
-                                    break
-                    if name:
-                        break
+
+                # First pass: try multi-word keywords (longest match last in list order)
+                for kw in name_keywords:
+                    kw_parts = kw.split()
+                    # Find the LAST occurrence of this keyword sequence
+                    last_pos = -1
+                    for i in range(len(words) - len(kw_parts) + 1):
+                        if words[i:i+len(kw_parts)] == kw_parts:
+                            last_pos = i
+                    if last_pos >= 0:
+                        possible_name = ' '.join(words[last_pos + len(kw_parts):])
+                        if possible_name.strip():
+                            name = possible_name.strip()
+                            break
+
+                # Second pass: find the LAST standalone "de" and take word(s) after it
+                if not name:
+                    last_de_pos = -1
+                    for i, w in enumerate(words):
+                        if w == "de":
+                            last_de_pos = i
+                    if last_de_pos >= 0 and last_de_pos + 1 < len(words):
+                        possible_name = ' '.join(words[last_de_pos + 1:])
+                        # Make sure it doesn't look like a table/entity keyword
+                        entity_words = {"demande", "demandes", "user", "users",
+                                        "utilisateur", "utilisateurs", "liste",
+                                        "agence", "produit", "operation"}
+                        first_word = words[last_de_pos + 1]
+                        if first_word not in entity_words and possible_name.strip():
+                            name = possible_name.strip()
 
                 # If we have a name, handle user-based filtering
                 if name:
@@ -604,13 +625,26 @@ class ChatbotEngine:
                     name_lower = name.lower().strip()
 
                     # Count matching rows
+                    # Filter by username (exact), prenom/nom (contains), or full name
                     sql_count = """
                         SELECT COUNT(*)
                         FROM demande
                         JOIN users ON demande.user_id = users.id
-                        WHERE LOWER(users.prenom) LIKE %s OR LOWER(users.nom) LIKE %s
+                        WHERE LOWER(users.username) = %s
+                           OR LOWER(users.username) LIKE %s
+                           OR LOWER(users.prenom) LIKE %s
+                           OR LOWER(users.nom) LIKE %s
+                           OR LOWER(CONCAT(users.prenom, ' ', users.nom)) LIKE %s
+                           OR LOWER(CONCAT(users.nom, ' ', users.prenom)) LIKE %s
                     """
-                    params = (f'%{name_lower}%', f'%{name_lower}%')
+                    params = (
+                        name_lower,
+                        f'%{name_lower}%',
+                        f'%{name_lower}%',
+                        f'%{name_lower}%',
+                        f'%{name_lower}%',
+                        f'%{name_lower}%',
+                    )
 
                     with self.connection.cursor() as cur:
                         cur.execute(sql_count, params)
@@ -624,7 +658,12 @@ class ChatbotEngine:
                                users.prenom, users.nom, users.email, users.role
                         FROM demande
                         JOIN users ON demande.user_id = users.id
-                        WHERE LOWER(users.prenom) LIKE %s OR LOWER(users.nom) LIKE %s
+                        WHERE LOWER(users.username) = %s
+                           OR LOWER(users.username) LIKE %s
+                           OR LOWER(users.prenom) LIKE %s
+                           OR LOWER(users.nom) LIKE %s
+                           OR LOWER(CONCAT(users.prenom, ' ', users.nom)) LIKE %s
+                           OR LOWER(CONCAT(users.nom, ' ', users.prenom)) LIKE %s
                         LIMIT 1000
                     """
                     with self.connection.cursor() as cur:
