@@ -13,22 +13,54 @@ Doc interactive : http://localhost:8000/docs
 
 import io
 import zipfile
-from typing import Optional
+from typing import Optional, List, Dict, Any
 
 import pandas as pd
-from fastapi import FastAPI, UploadFile, File, HTTPException, Query
+from fastapi import FastAPI, UploadFile, File, HTTPException, Query, Body
 from fastapi.responses import StreamingResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
-from detection import analyser_dataframe
+from detection import analyser_dataframe, generer_donnees_demo
 
 app = FastAPI(
     title="API de détection d'anomalies clients",
-    description="Détecte les anomalies dans un fichier clients (.xlsx) via règles métier + Isolation Forest.",
+    description="Détecte les anomalies dans un fichier clients (.xlsx ou JSON BDD) via règles métier + Isolation Forest.",
     version="1.0.0",
 )
 
-# Autoriser les appels depuis un front (React, etc.) - à restreindre en prod
+
+@app.post("/analyser-json")
+async def analyser_json(
+    clients_json: List[Dict[str, Any]] = Body(..., description="Liste d'objets clients JSON"),
+    contamination: float = Query(0.05, ge=0.001, le=0.5, description="Taux de contamination pour Isolation Forest"),
+):
+    """Analyse directement une liste de clients au format JSON (depuis la base de données Spring Boot)."""
+    if not clients_json:
+        raise HTTPException(status_code=400, detail="La liste de clients ne peut pas être vide")
+    
+    df = pd.DataFrame(clients_json)
+    if "ID" not in df.columns:
+        raise HTTPException(status_code=400, detail="Chaque objet client doit au moins avoir la clé 'ID'")
+
+    anomalies_completes, recap_client = analyser_dataframe(df, contamination=contamination)
+
+    # Filtrer pour ne garder que les clients qui ont des anomalies
+    clients_avec_anomalies = recap_client[recap_client["nb_anomalies"] > 0].to_dict(orient="records")
+    for client in clients_avec_anomalies:
+        cid = client["ID"]
+        df_client_anomalies = anomalies_completes[anomalies_completes["ID"] == cid]
+        client["anomalies_detail"] = df_client_anomalies[["Colonne", "Valeur", "Raison"]].to_dict(orient="records")
+
+    return JSONResponse({
+        "nb_clients": int(df["ID"].nunique()),
+        "nb_clients_avec_anomalie": int(anomalies_completes["ID"].nunique()),
+        "nb_anomalies_total": int(len(anomalies_completes)),
+        "anomalies_par_colonne": anomalies_completes.groupby("Colonne").size().to_dict(),
+        "clients": clients_avec_anomalies,
+    })
+
+
+# Autoriser les appels depuis un front (React, Angular, etc.)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -64,22 +96,52 @@ def health_check():
     return {"status": "ok", "message": "API de détection d'anomalies clients opérationnelle"}
 
 
-@app.post("/analyser")
-async def analyser(
-    fichier: UploadFile = File(..., description="Fichier clients .xlsx"),
-    contamination: float = Query(0.05, ge=0.001, le=0.5, description="Taux de contamination pour Isolation Forest"),
-):
-    """Analyse le fichier et retourne un résumé JSON (sans générer de fichiers)."""
-    df = _lire_excel(fichier)
+@app.get("/demo")
+def demo_anomalies(contamination: float = Query(0.05, ge=0.001, le=0.5)):
+    """Génère un jeu de données de test et retourne les anomalies détectées."""
+    df = generer_donnees_demo()
     anomalies_completes, recap_client = analyser_dataframe(df, contamination=contamination)
+
+    # Filtrer pour ne garder que les clients qui ont des anomalies
+    clients_avec_anomalies = recap_client[recap_client["nb_anomalies"] > 0].to_dict(orient="records")
+    for client in clients_avec_anomalies:
+        cid = client["ID"]
+        df_client_anomalies = anomalies_completes[anomalies_completes["ID"] == cid]
+        client["anomalies_detail"] = df_client_anomalies[["Colonne", "Valeur", "Raison"]].to_dict(orient="records")
 
     return JSONResponse({
         "nb_clients": int(df["ID"].nunique()),
         "nb_clients_avec_anomalie": int(anomalies_completes["ID"].nunique()),
         "nb_anomalies_total": int(len(anomalies_completes)),
         "anomalies_par_colonne": anomalies_completes.groupby("Colonne").size().to_dict(),
-        "top_clients": recap_client.head(20).to_dict(orient="records"),
+        "clients": clients_avec_anomalies,
     })
+
+
+@app.post("/analyser")
+async def analyser(
+    fichier: UploadFile = File(..., description="Fichier clients .xlsx"),
+    contamination: float = Query(0.05, ge=0.001, le=0.5, description="Taux de contamination pour Isolation Forest"),
+):
+    """Analyse le fichier et retourne un résumé JSON avec détails par client."""
+    df = _lire_excel(fichier)
+    anomalies_completes, recap_client = analyser_dataframe(df, contamination=contamination)
+
+    # Filtrer pour ne garder que les clients qui ont des anomalies
+    clients_avec_anomalies = recap_client[recap_client["nb_anomalies"] > 0].to_dict(orient="records")
+    for client in clients_avec_anomalies:
+        cid = client["ID"]
+        df_client_anomalies = anomalies_completes[anomalies_completes["ID"] == cid]
+        client["anomalies_detail"] = df_client_anomalies[["Colonne", "Valeur", "Raison"]].to_dict(orient="records")
+
+    return JSONResponse({
+        "nb_clients": int(df["ID"].nunique()),
+        "nb_clients_avec_anomalie": int(anomalies_completes["ID"].nunique()),
+        "nb_anomalies_total": int(len(anomalies_completes)),
+        "anomalies_par_colonne": anomalies_completes.groupby("Colonne").size().to_dict(),
+        "clients": clients_avec_anomalies,
+    })
+
 
 
 @app.post("/export/detail")

@@ -23,16 +23,17 @@ public class Client {
     String adresse;
     String telephone;
     String email;
+    @Enumerated(EnumType.STRING)
     Etat etat;
     Date dateNaissance;
-    String Genre;
-    String Nationalite;
+    String genre;
+    String nationalite;
     int cin;
     String profession;
     Boolean statutArrijariUp;
-    Boolean EntreEnRelation;
+    Boolean entreEnRelation;
     String segmentNMR;
-    float CSP;
+    float csp;
     @ManyToOne
     private Marche marche;
     @ManyToOne
