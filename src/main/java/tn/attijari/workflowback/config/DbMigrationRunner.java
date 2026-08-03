@@ -21,7 +21,7 @@ public class DbMigrationRunner {
             // Recréer avec toutes les valeurs incluant VALIDE_VERIFICATEUR
             jdbcTemplate.execute(
                 "ALTER TABLE demande ADD CONSTRAINT demande_status_check " +
-                "CHECK (status IN ('ATTENTE','VALIDE_ADMIN_VERIFICATEUR','VALIDE_ADMIN_APPROBATEUR','VALIDE','REJETE'))"
+                "CHECK (status IN ('ATTENTE','VALIDE_VERIFICATEUR_STRUCTURE','VALIDE_ADMIN_VERIFICATEUR','VALIDE_ADMIN_APPROBATEUR','VALIDE','REJETE'))"
             );
         } catch (Exception e) {
             // Log mais ne bloque pas le démarrage

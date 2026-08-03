@@ -1,0 +1,6 @@
+Result keys: ['reponse', 'reponse_html', 'table', 'matched']
+Matched: 1
+Response text: Voici la réponse : j’ai trouvé **1** demande(s) pour l'utilisateur 'feryel' 😊 !
+- **Statut**: VALIDE_VERIFICATEUR_STRUCTURE, **Type**: AJOUT, **Date Demande**: 2026-07-21 13:04:30.517645, **Prénom**: Benjemaa, **Nom**: Feryel, **Email**: FERYEL.BENJEMAA@attijaribank.com.tn, **role**: PROFIL_METIER
+
+Response html: Voici la réponse : j’ai trouvé <strong>1</strong> demande(s) pour l'utilisateur 'feryel' 😊 !<div class="chat-table-container"><table><thead><tr><th>Statut</th><th>Type</th><th>Date Demande</th><th>Date Approbation</th><th>Prénom</th><th>Nom</th><th>Email</th><th>role</th></tr></thead><tbody><tr><td>VALIDE_VERIFICATEUR_STRUCTURE</td><td>AJOUT</td><td>2026-07-21 13:04:30.517645</td><td></td><td>Benjemaa</td><td>Feryel</td><td>FERYEL.BENJEMAA@attijaribank.com.tn</td><td>PROFIL_METIER</td></tr></tbody></table></div>

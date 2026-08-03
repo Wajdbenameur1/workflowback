@@ -46,5 +46,6 @@ public class Agence {
     private List<Demande> demandes;
 
     @OneToMany(mappedBy = "agence")
+    @JsonIgnore
     private List<Gestionnaire> gestionnaires;
 }

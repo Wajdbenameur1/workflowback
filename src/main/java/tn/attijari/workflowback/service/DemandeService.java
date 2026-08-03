@@ -28,6 +28,7 @@ public class DemandeService {
     private final ProduitRepository    produitRepository;
     private final TableRepository      tableRepository;
     private final MarcheRepository     marcheRepository;
+    private final SegmentRepository    segmentRepository;
     private final NotificationService  notificationService;
 
     // ── Listes par rôle ──────────────────────────────────────────────
@@ -36,28 +37,28 @@ public class DemandeService {
         return demandeRepository.findAll().stream().map(this::toDto).toList();
     }
 
-    // Demandes validées par VALIDATEUR_STRUCTURE, en attente de l'Admin Vérificateur
+    // Demandes validées par VALIDATEUR_STRUCTURE, en attente de l'Admin Vérificateur (status VALIDE_VERIFICATEUR_STRUCTURE)
     @Transactional(readOnly = true)
     public List<DemandeDto> findForAdminVerif() {
-        return demandeRepository.findByStatus(DemandeStatus.VALIDE_ADMIN_VERIFICATEUR)
+        return demandeRepository.findByStatus(DemandeStatus.VALIDE_VERIFICATEUR_STRUCTURE)
                 .stream().map(this::toDto).toList();
     }
 
     // Demandes validées par Admin Vérificateur, en attente de l'Admin Approbateur
     @Transactional(readOnly = true)
     public List<DemandeDto> findForAdminApprob() {
-        return demandeRepository.findByStatus(DemandeStatus.VALIDE_ADMIN_APPROBATEUR)
+        return demandeRepository.findByStatus(DemandeStatus.VALIDE_ADMIN_VERIFICATEUR)
                 .stream().map(this::toDto).toList();
     }
 
-    // Demandes validées par Admin Approbateur, en attente du Validateur Structure (validation finale)
+    // Demandes en attente de validation par le Validateur Structure (status ATTENTE)
     @Transactional(readOnly = true)
     public List<DemandeDto> findForValidateurStructure() {
-        return demandeRepository.findByStatus(DemandeStatus.VALIDE_ADMIN_APPROBATEUR)
+        return demandeRepository.findByStatus(DemandeStatus.ATTENTE)
                 .stream().map(this::toDto).toList();
     }
 
-    // VALIDATEUR_STRUCTURE : demandes à valider (ATTENTE de ses PM supervisés) + déjà validées par lui (VALIDE_ADMIN_VERIFICATEUR)
+    // VALIDATEUR_STRUCTURE : demandes à valider (ATTENTE de ses PM supervisés) + déjà validées par lui (tous les autres statuses, incl VALIDE)
     @Transactional(readOnly = true)
     public List<DemandeDto> findForValidateurStructureDashboard(Long verificateurId) {
         Users verif = userRepository.findByIdWithProfilsMetier(verificateurId)
@@ -67,41 +68,45 @@ public class DemandeService {
         List<Long> pmIds = verif.getProfilsMetier().stream().map(Users::getId).toList();
         if (pmIds.isEmpty()) return List.of();
 
-        // ATTENTE (à valider) + VALIDE_ADMIN_VERIFICATEUR (déjà traitées) + REJETE
+        // ATTENTE (à valider) + tous les autres statuses (déjà traitées)
         return demandeRepository.findByStatusIn(
-                List.of(DemandeStatus.ATTENTE, DemandeStatus.VALIDE_ADMIN_VERIFICATEUR, DemandeStatus.REJETE)
+                List.of(DemandeStatus.ATTENTE, DemandeStatus.VALIDE_VERIFICATEUR_STRUCTURE, DemandeStatus.VALIDE_ADMIN_VERIFICATEUR, DemandeStatus.VALIDE_ADMIN_APPROBATEUR, DemandeStatus.VALIDE, DemandeStatus.REJETE)
         ).stream()
                 .filter(d -> d.getUser() != null && pmIds.contains(d.getUser().getId()))
                 .map(this::toDto).toList();
     }
 
-    // VALIDATEUR_STRUCTURE : demandes validées par lui (validateurStructure field)
+    // VALIDATEUR_STRUCTURE : demandes validées par lui (validateurStructure field OR created by him with status not ATTENTE)
+    // Already includes VALIDE because it just excludes ATTENTE, so no change needed here!
     @Transactional(readOnly = true)
     public List<DemandeDto> findValidatedByValidateurStructure(Long validateurId) {
-        return demandeRepository.findAll().stream()
-                .filter(d -> d.getValidateurStructure() != null && d.getValidateurStructure().getId().equals(validateurId))
+        return demandeRepository.findAllWithAssociations().stream()
+                .filter(d -> 
+                    (d.getValidateurStructure() != null && d.getValidateurStructure().getId().equals(validateurId)) 
+                    || (d.getUser() != null && d.getUser().getId().equals(validateurId) && d.getStatus() != DemandeStatus.ATTENTE)
+                )
                 .map(this::toDto).toList();
     }
 
     // VALIDATEUR_STRUCTURE : demandes créées par lui (user field)
     @Transactional(readOnly = true)
     public List<DemandeDto> findByValidateurStructure(Long validateurId) {
-        return demandeRepository.findAll().stream()
+        return demandeRepository.findAllWithAssociations().stream()
                 .filter(d -> d.getUser() != null && d.getUser().getId().equals(validateurId))
                 .map(this::toDto).toList();
     }
 
-    // ADMIN_APPROBATEUR : demandes à approuver (VALIDE_ADMIN_APPROBATEUR) + déjà approuvées (VALIDE) + rejetées
+    // ADMIN_APPROBATEUR : demandes à approuver (VALIDE_ADMIN_VERIFICATEUR) + déjà approuvées (VALIDE_ADMIN_APPROBATEUR, VALIDE) + rejetées
   public List<DemandeDto> findForAdminApprobDashboard() {
     return demandeRepository.findByStatusIn(
-      List.of(DemandeStatus.VALIDE_ADMIN_APPROBATEUR, DemandeStatus.VALIDE, DemandeStatus.REJETE)
+      List.of(DemandeStatus.VALIDE_ADMIN_VERIFICATEUR, DemandeStatus.VALIDE_ADMIN_APPROBATEUR, DemandeStatus.VALIDE, DemandeStatus.REJETE)
     ).stream().map(this::toDto).toList();
   }
 
-  // ADMIN_VERIFICATEUR : demandes déjà vérifiées (VALIDE_ADMIN_APPROBATEUR, VALIDE, REJETE)
+  // ADMIN_VERIFICATEUR : demandes à vérifier (VALIDE_VERIFICATEUR_STRUCTURE) + déjà vérifiées (VALIDE_ADMIN_VERIFICATEUR, VALIDE_ADMIN_APPROBATEUR, VALIDE, REJETE)
   public List<DemandeDto> findForAdminVerifDashboard() {
     return demandeRepository.findByStatusIn(
-      List.of(DemandeStatus.VALIDE_ADMIN_APPROBATEUR, DemandeStatus.VALIDE, DemandeStatus.REJETE)
+      List.of(DemandeStatus.VALIDE_VERIFICATEUR_STRUCTURE, DemandeStatus.VALIDE_ADMIN_VERIFICATEUR, DemandeStatus.VALIDE_ADMIN_APPROBATEUR, DemandeStatus.VALIDE, DemandeStatus.REJETE)
     ).stream().map(this::toDto).toList();
   }
 
@@ -109,13 +114,13 @@ public class DemandeService {
 
     /** Stats globales pour AdminVerif */
     public Map<String, Long> statsAdminVerif() {
-        List<Demande> all = demandeRepository.findAll();
+        List<Demande> all = demandeRepository.findAllWithAssociations();
         Map<String, Long> stats = new LinkedHashMap<>();
 
-        long aVerifier = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_VERIFICATEUR).count();
+        long aVerifier = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_VERIFICATEUR_STRUCTURE).count();
         long enAttenteStructure = all.stream().filter(d -> d.getStatus() == DemandeStatus.ATTENTE).count();
-        long enAttenteApprob = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_APPROBATEUR).count();
-        long validees = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE).count();
+        long enAttenteApprob = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_VERIFICATEUR).count();
+        long validees = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_APPROBATEUR || d.getStatus() == DemandeStatus.VALIDE).count();
         long rejetees = all.stream().filter(d -> d.getStatus() == DemandeStatus.REJETE).count();
         long verifiees = enAttenteApprob + validees;
 
@@ -135,12 +140,12 @@ public class DemandeService {
 
     /** Stats globales pour AdminApprob */
     public Map<String, Long> statsAdminApprob() {
-        List<Demande> all = demandeRepository.findAll();
+        List<Demande> all = demandeRepository.findAllWithAssociations();
         Map<String, Long> stats = new LinkedHashMap<>();
         
-        long aApprouver = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_APPROBATEUR).count();
-        long approuvees = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE).count();
-        long enCours = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_VERIFICATEUR).count();
+        long aApprouver = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_VERIFICATEUR).count();
+        long approuvees = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_APPROBATEUR || d.getStatus() == DemandeStatus.VALIDE).count();
+        long enCours = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_VERIFICATEUR_STRUCTURE).count();
         long enAttente = all.stream().filter(d -> d.getStatus() == DemandeStatus.ATTENTE).count();
         long rejetees = all.stream().filter(d -> d.getStatus() == DemandeStatus.REJETE).count();
         
@@ -161,15 +166,15 @@ public class DemandeService {
         Users verif = userRepository.findByIdWithProfilsMetier(userId)
                 .orElseThrow(() -> new RuntimeException("Utilisateur introuvable"));
         List<Long> pmIds = verif.getProfilsMetier().stream().map(Users::getId).toList();
-        List<Demande> all = demandeRepository.findAll().stream()
+        List<Demande> all = demandeRepository.findAllWithAssociations().stream()
                 .filter(d -> d.getUser() != null && pmIds.contains(d.getUser().getId()))
                 .toList();
         Map<String, Long> stats = new LinkedHashMap<>();
         
         long aValider = all.stream().filter(d -> d.getStatus() == DemandeStatus.ATTENTE).count();
-        long validees = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE).count();
-        long enAttenteVerif = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_VERIFICATEUR).count();
-        long enAttenteApprob = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_APPROBATEUR).count();
+        long validees = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_APPROBATEUR || d.getStatus() == DemandeStatus.VALIDE).count();
+        long enAttenteVerif = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_VERIFICATEUR_STRUCTURE).count();
+        long enAttenteApprob = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_VERIFICATEUR).count();
         long nonConformes = all.stream().filter(d -> d.getStatus() == DemandeStatus.REJETE).count();
         
         stats.put("aValider", aValider);
@@ -188,8 +193,8 @@ public class DemandeService {
         List<Demande> all = demandeRepository.findByUserId(userId);
         Map<String, Long> stats = new LinkedHashMap<>();
         
-        long enCours = all.stream().filter(d -> d.getStatus() == DemandeStatus.ATTENTE || d.getStatus() == DemandeStatus.VALIDE_ADMIN_VERIFICATEUR || d.getStatus() == DemandeStatus.VALIDE_ADMIN_APPROBATEUR).count();
-        long validees = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE).count();
+        long enCours = all.stream().filter(d -> d.getStatus() == DemandeStatus.ATTENTE || d.getStatus() == DemandeStatus.VALIDE_VERIFICATEUR_STRUCTURE || d.getStatus() == DemandeStatus.VALIDE_ADMIN_VERIFICATEUR).count();
+        long validees = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_APPROBATEUR || d.getStatus() == DemandeStatus.VALIDE).count();
         long rejetees = all.stream().filter(d -> d.getStatus() == DemandeStatus.REJETE).count();
         
         stats.put("total", (long) all.size());
@@ -203,7 +208,7 @@ public class DemandeService {
 
     /** Stats mensuelles des demandes pour les 12 derniers mois */
     public Map<String, Long> statsByMonth() {
-        List<Demande> all = demandeRepository.findAll();
+        List<Demande> all = demandeRepository.findAllWithAssociations();
         LocalDateTime now = LocalDateTime.now();
 
         Map<String, Long> monthlyStats = new LinkedHashMap<>();
@@ -232,7 +237,7 @@ public class DemandeService {
 
     /** Répartition des demandes par entité (agence, produit, etc.) */
     public Map<String, Long> statsByPartie() {
-        List<Demande> all = demandeRepository.findAll();
+        List<Demande> all = demandeRepository.findAllWithAssociations();
         Map<String, Long> counts = new LinkedHashMap<>();
         all.stream()
                 .collect(Collectors.groupingBy(this::detectPartie, Collectors.counting()))
@@ -254,7 +259,7 @@ public class DemandeService {
 
     /** Répartition des demandes par statut */
     public Map<String, Long> statsByStatus() {
-        List<Demande> all = demandeRepository.findAll();
+        List<Demande> all = demandeRepository.findAllWithAssociations();
         Map<String, Long> counts = new LinkedHashMap<>();
         for (DemandeStatus s : DemandeStatus.values()) {
             long c = all.stream().filter(d -> d.getStatus() == s).count();
@@ -265,7 +270,7 @@ public class DemandeService {
 
     /** Répartition des demandes par type */
     public Map<String, Long> statsByType() {
-        List<Demande> all = demandeRepository.findAll();
+        List<Demande> all = demandeRepository.findAllWithAssociations();
         Map<String, Long> counts = new LinkedHashMap<>();
         for (TypeDemande t : TypeDemande.values()) {
             long c = all.stream().filter(d -> d.getType() == t).count();
@@ -315,6 +320,7 @@ public class DemandeService {
         // Si c'est un VALIDATEUR_STRUCTURE qui crée la demande, statut direct VALIDE_ADMIN_VERIFICATEUR
         if (user.getRole() == RoleType.VALIDATEUR_STRUCTURE) {
             demande.setStatus(DemandeStatus.VALIDE_ADMIN_VERIFICATEUR);
+            demande.setValidateurStructure(user);
         } else {
             demande.setStatus(DemandeStatus.ATTENTE);
         }
@@ -328,6 +334,7 @@ public class DemandeService {
             case "produit"    -> demande.setProduit(buildOrFindProduit(req));
             case "table"      -> demande.setTable(buildOrFindTable(req));
             case "marche"     -> demande.setMarche(buildOrFindMarche(req));
+            case "segment"    -> demande.setSegment(buildOrFindSegment(req));
             default -> throw new RuntimeException("Partie inconnue : " + req.partie());
         }
 
@@ -342,12 +349,11 @@ public class DemandeService {
     @Transactional
     public DemandeDto validerParAdminVerif(Long id) {
         Demande d = getOrThrow(id);
-        d.setStatus(DemandeStatus.VALIDE_ADMIN_APPROBATEUR);
-        d.setDateApprobation(LocalDateTime.now());
+        d.setStatus(DemandeStatus.VALIDE_ADMIN_VERIFICATEUR);
         Demande saved = demandeRepository.save(d);
         notifyOnStatusChange(saved,
-                "Demande #D-" + id + " vérifiée",
-                "Votre demande a été validée par l'Admin Vérificateur.",
+                "Demande #D-" + id + " vérifiée par Admin Vérificateur",
+                "Votre demande a été vérifiée par l'Admin Vérificateur et transmise à l'Admin Approbateur.",
                 NotifyTarget.REQUESTER, NotifyTarget.ADMIN_APPROBATEUR);
         return toDto(saved);
     }
@@ -359,8 +365,8 @@ public class DemandeService {
         d.setDateApprobation(LocalDateTime.now());
         Demande saved = demandeRepository.save(d);
         notifyOnStatusChange(saved,
-                "Demande #D-" + id + " approuvée",
-                "Votre demande a été définitivement approuvée.",
+                "Demande #D-" + id + " approuvée définitivement",
+                "Votre demande a été définitivement approuvée par l'Admin Approbateur.",
                 NotifyTarget.REQUESTER, NotifyTarget.SUPERVISORS_OF_REQUESTER);
         return toDto(saved);
     }
@@ -368,8 +374,7 @@ public class DemandeService {
     @Transactional
     public DemandeDto validerParVerificateur(Long id) {
         Demande d = getOrThrow(id);
-        d.setStatus(DemandeStatus.VALIDE_ADMIN_VERIFICATEUR);
-        d.setDateApprobation(LocalDateTime.now());
+        d.setStatus(DemandeStatus.VALIDE_VERIFICATEUR_STRUCTURE);
         Demande saved = demandeRepository.save(d);
         notifyOnStatusChange(saved,
                 "Demande #D-" + id + " transmise pour vérification",
@@ -381,17 +386,15 @@ public class DemandeService {
     @Transactional
     public DemandeDto validerParValidateur(Long id, Long validateurId) {
         Demande d = getOrThrow(id);
-        d.setStatus(DemandeStatus.VALIDE);
-        d.setDateApprobation(LocalDateTime.now());
+        d.setStatus(DemandeStatus.VALIDE_VERIFICATEUR_STRUCTURE);
         Users validateur = userRepository.findById(validateurId)
                 .orElseThrow(() -> new RuntimeException("Validateur introuvable"));
         d.setValidateurStructure(validateur);
         Demande saved = demandeRepository.save(d);
         notifyOnStatusChange(saved,
-                "Demande #D-" + id + " définitivement validée",
-                "Votre demande a été définitivement validée par le Validateur Structure.",
-                // notifier le demandeur + son profil métier superviseur
-                NotifyTarget.REQUESTER, NotifyTarget.SUPERVISORS_OF_REQUESTER);
+                "Demande #D-" + id + " validée par Validateur Structure",
+                "Votre demande a été validée par le Validateur Structure et transmise à l'Admin Vérificateur.",
+                NotifyTarget.REQUESTER, NotifyTarget.ADMIN_VERIFICATEUR);
         return toDto(saved);
     }
 
@@ -492,6 +495,7 @@ public class DemandeService {
         if (d.getProduit()    != null) return "produit";
         if (d.getTable()      != null) return "table";
         if (d.getMarche()     != null) return "marche";
+        if (d.getSegment()    != null) return "segment";
         return "inconnu";
     }
 
@@ -502,6 +506,7 @@ public class DemandeService {
         if (d.getProduit()    != null) return d.getProduit().getId();
         if (d.getTable()      != null) return d.getTable().getId();
         if (d.getMarche()     != null) return d.getMarche().getId();
+        if (d.getSegment()    != null) return d.getSegment().getId();
         return null;
     }
 
@@ -512,6 +517,7 @@ public class DemandeService {
         if (d.getProduit()    != null) return d.getProduit().getLibelle();
         if (d.getTable()      != null) return d.getTable().getNomNouvelle() != null ? d.getTable().getNomNouvelle() : d.getTable().getNomAncien();
         if (d.getMarche()     != null) return d.getMarche().getLibelle();
+        if (d.getSegment()    != null) return d.getSegment().getLibelle();
         return null;
     }
 
@@ -555,6 +561,16 @@ public class DemandeService {
         }
         if (d.getMarche() != null) {
             data.put("libelle", d.getMarche().getLibelle());
+        }
+        if (d.getSegment() != null) {
+            Segment s = d.getSegment();
+            data.put("code", s.getCode()); data.put("libelle", s.getLibelle());
+            if (s.getSousSegment() != null) {
+                data.put("sousSegment", Map.of(
+                    "code", s.getSousSegment().getCode(),
+                    "libelle", s.getSousSegment().getLibelle()
+                ));
+            }
         }
         String nomPrenom = d.getUser() != null
                 ? d.getUser().getNom() + " " + d.getUser().getPrenom() : "";
@@ -625,5 +641,15 @@ public class DemandeService {
         Marche m = new Marche();
         m.setLibelle(f.get("libelle"));
         return marcheRepository.save(m);
+    }
+
+    private Segment buildOrFindSegment(CreateDemandeRequest req) {
+        if (req.type() != TypeDemande.AJOUT && req.partieId() != null)
+            return segmentRepository.findById(req.partieId()).orElseThrow();
+        Map<String, String> f = req.formData();
+        Segment s = new Segment();
+        s.setCode(f.get("code"));
+        s.setLibelle(f.get("libelle"));
+        return segmentRepository.save(s);
     }
 }

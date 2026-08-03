@@ -61,5 +61,8 @@ public class Demande {
     @ManyToOne(fetch = FetchType.LAZY)
     @JsonIgnore
     private Marche marche;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JsonIgnore
+    private Segment segment;
 }
 

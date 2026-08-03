@@ -24,7 +24,7 @@ public class Table {
         @JsonIgnore
         private List<Demande> demandes;
 
-        @OneToMany(mappedBy = "table")
+        @OneToMany(mappedBy = "table", fetch = FetchType.EAGER)
         private List<Attribut> attributs;
 }
 
