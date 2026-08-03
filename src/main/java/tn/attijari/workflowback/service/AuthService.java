@@ -46,20 +46,6 @@ public class AuthService {
         );
     }
 
-    // ── Login with Windows username ──────────────────────────────────
-    public LoginResponse loginWithUsername(String username) {
-        Users user = userRepository.findByUsername(username)
-                .orElseThrow(() -> new RuntimeException("Utilisateur introuvable pour ce username : " + username));
-
-        return new LoginResponse(
-                user.getId(),
-                user.getNom(),
-                user.getPrenom(),
-                user.getEmail(),
-                user.getRole()
-        );
-    }
-
     // ── Mot de passe oublié ──────────────────────────────────────────
     public ForgotPasswordResponse forgotPassword(String email) {
         Users user = userRepository.findByEmail(email)
