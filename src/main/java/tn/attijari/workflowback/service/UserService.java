@@ -60,7 +60,7 @@ public class UserService {
         }
 
         // Provisionner dans LDAP (mot de passe en clair requis)
-        if (req.password() != null && req.email() != null) {
+        if (req.password() != null && !req.password().isBlank() && req.email() != null) {
             String cn = req.prenom() + " " + req.nom();
             ldapUserService.createUser(cn, req.nom(), req.prenom(), req.email(), req.username(), req.password());
         }
@@ -81,7 +81,7 @@ public class UserService {
         user.setUsername(req.username());
         user.setRole(req.role());
 
-        if (req.password() != null) {
+        if (req.password() != null && !req.password().isBlank()) {
             user.setPassword(passwordEncoder.encode(req.password()));
             // Sync mot de passe dans LDAP
             String emailForLdap = req.email() != null ? req.email() : oldEmail;
