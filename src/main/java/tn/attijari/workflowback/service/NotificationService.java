@@ -22,6 +22,7 @@ public class NotificationService {
 
     private final NotificationRepository notificationRepository;
     private final UserRepository         userRepository;
+    private final EmailService           emailService;
 
     // ── Usage interne (appelé par DemandeService) ────────────────────
     public void createInternal(Long userId, String title, String message, String link) {
@@ -30,6 +31,17 @@ public class NotificationService {
                     .title(title).message(message).link(link).user(user)
                     .build();
             notificationRepository.save(notif);
+            
+            // Envoyer email si l'utilisateur a un email
+            if (user.getEmail() != null && !user.getEmail().isBlank()) {
+                try {
+                    String emailBody = buildEmailBody(title, message, link);
+                    emailService.sendEmail(user.getEmail(), title, emailBody);
+                    log.info("Email de notification envoyé à {}", user.getEmail());
+                } catch (Exception e) {
+                    log.error("Erreur lors de l'envoi de l'email à {}: {}", user.getEmail(), e.getMessage());
+                }
+            }
         });
     }
 
@@ -40,7 +52,20 @@ public class NotificationService {
         Notification notif = Notification.builder()
                 .title(req.title()).message(req.message()).link(req.link()).user(user)
                 .build();
-        return toDto(notificationRepository.save(notif));
+        Notification saved = notificationRepository.save(notif);
+        
+        // Envoyer email
+        if (user.getEmail() != null && !user.getEmail().isBlank()) {
+            try {
+                String emailBody = buildEmailBody(req.title(), req.message(), req.link());
+                emailService.sendEmail(user.getEmail(), req.title(), emailBody);
+                log.info("Email de notification envoyé à {}", user.getEmail());
+            } catch (Exception e) {
+                log.error("Erreur lors de l'envoi de l'email à {}: {}", user.getEmail(), e.getMessage());
+            }
+        }
+        
+        return toDto(saved);
     }
 
     // ── Lecture ──────────────────────────────────────────────────────
@@ -89,5 +114,24 @@ public class NotificationService {
                 n.getId(), n.getTitle(), n.getMessage(),
                 n.getLink(), n.isRead(), n.getCreatedAt(), n.getExpiresAt()
         );
+    }
+    
+    // ── Build email body ─────────────────────────────────────────────
+    private String buildEmailBody(String title, String message, String link) {
+        StringBuilder body = new StringBuilder();
+        body.append("Bonjour,\n\n");
+        body.append("Vous avez reçu une nouvelle notification sur votre plateforme Attijari Bank :\n\n");
+        body.append("Titre : ").append(title).append("\n");
+        body.append("Message : ").append(message).append("\n\n");
+        
+        if (link != null && !link.isBlank()) {
+            body.append("Lien : ").append(link).append("\n\n");
+        }
+        
+        body.append("Veuillez vous connecter à votre espace pour plus de détails.\n\n");
+        body.append("Cordialement,\n");
+        body.append("L'équipe Attijari Bank");
+        
+        return body.toString();
     }
 }
