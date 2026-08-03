@@ -1,6 +1,9 @@
 package tn.attijari.workflowback.service;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import tn.attijari.workflowback.dto.ForgotPasswordResponse;
@@ -8,7 +11,6 @@ import tn.attijari.workflowback.dto.LoginRequest;
 import tn.attijari.workflowback.dto.LoginResponse;
 import tn.attijari.workflowback.entity.Users;
 import tn.attijari.workflowback.repository.UserRepository;
-
 import java.security.SecureRandom;
 
 @Service
@@ -17,13 +19,21 @@ public class AuthService {
 
     private final UserRepository  userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final AuthenticationManager authenticationManager;
+    private final LdapUserService ldapUserService;
 
     // ── Login with email/password ────────────────────────────────────
     public LoginResponse login(LoginRequest req) {
-        Users user = userRepository.findByEmail(req.email())
+        String email = req.email() == null ? "" : req.email().trim();
+
+        Users user = userRepository.findByEmailIgnoreCase(email)
                 .orElseThrow(() -> new RuntimeException("Email ou mot de passe incorrect"));
 
-        if (!passwordEncoder.matches(req.password(), user.getPassword())) {
+        try {
+            authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(email, req.password())
+            );
+        } catch (AuthenticationException e) {
             throw new RuntimeException("Email ou mot de passe incorrect");
         }
 
@@ -58,6 +68,9 @@ public class AuthService {
         String newPassword = generatePassword();
         user.setPassword(passwordEncoder.encode(newPassword));
         userRepository.save(user);
+
+        // Sync nouveau mot de passe dans LDAP
+        ldapUserService.updatePassword(email, newPassword);
 
         return new ForgotPasswordResponse(
                 "Mot de passe réinitialisé pour " + user.getPrenom() + " " + user.getNom(),

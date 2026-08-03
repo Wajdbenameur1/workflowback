@@ -32,17 +32,24 @@ public class AuthController {
         try {
             String effectiveUsername;
             if (principal != null) {
-                // If we have a Principal (from Windows authentication), use that
                 effectiveUsername = principal.getName();
-                // If the principal name is in DOMAINusername format, extract just the username
                 if (effectiveUsername.contains("\\")) {
                     effectiveUsername = effectiveUsername.split("\\\\")[1];
+                }
+                if (username != null && !username.equalsIgnoreCase(effectiveUsername)) {
+                    return ResponseEntity.status(401).body("Accès refusé : le compte doit correspondre à la session Windows.");
                 }
             } else if (username != null) {
                 effectiveUsername = username;
             } else {
                 throw new RuntimeException("Nom d'utilisateur non fourni et impossible d'obtenir la session Windows.");
             }
+
+            String localUsername = System.getProperty("user.name");
+            if (localUsername != null && !localUsername.equalsIgnoreCase(effectiveUsername)) {
+                return ResponseEntity.status(401).body("Accès refusé : utilisateur différent de la session Windows.");
+            }
+
             LoginResponse response = authService.loginWithUsername(effectiveUsername);
             return ResponseEntity.ok(response);
         } catch (RuntimeException e) {

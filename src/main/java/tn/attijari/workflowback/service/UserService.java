@@ -19,6 +19,7 @@ public class UserService {
 
     private final UserRepository  userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final LdapUserService ldapUserService;
 
     @Transactional(readOnly = true)
     public List<UserDto> findAll() {
@@ -58,12 +59,21 @@ public class UserService {
             userRepository.save(saved);
         }
 
+        // Provisionner dans LDAP (mot de passe en clair requis)
+        if (req.password() != null && req.email() != null) {
+            String cn = req.prenom() + " " + req.nom();
+            ldapUserService.createUser(cn, req.nom(), req.prenom(), req.email(), req.username(), req.password());
+        }
+
         return toDto(saved);
     }
 
     public UserDto update(Long id, CreateUserRequest req) {
         Users user = userRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Utilisateur introuvable : " + id));
+
+        String oldEmail = user.getEmail();
+
         user.setNom(req.nom());
         user.setPrenom(req.prenom());
         user.setPost(req.post());
@@ -73,6 +83,9 @@ public class UserService {
 
         if (req.password() != null) {
             user.setPassword(passwordEncoder.encode(req.password()));
+            // Sync mot de passe dans LDAP
+            String emailForLdap = req.email() != null ? req.email() : oldEmail;
+            ldapUserService.updatePassword(emailForLdap, req.password());
         }
 
         if (req.role() == RoleType.VALIDATEUR_STRUCTURE && req.profilsMetierIds() != null) {
@@ -81,7 +94,14 @@ public class UserService {
         return toDto(userRepository.save(user));
     }
 
-    public void delete(Long id) { userRepository.deleteById(id); }
+    public void delete(Long id) {
+        userRepository.findById(id).ifPresent(user -> {
+            if (user.getEmail() != null) {
+                ldapUserService.deleteUser(user.getEmail());
+            }
+        });
+        userRepository.deleteById(id);
+    }
 
     private UserDto toDto(Users u) {
         List<Long> pmIds = u.getProfilsMetier() != null
