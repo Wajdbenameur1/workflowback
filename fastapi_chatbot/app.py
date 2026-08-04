@@ -22,6 +22,8 @@ from pydantic import BaseModel
 
 from db_chatbot_engine import ChatbotEngine, fuzzy_contains
 from db_fallback import DbFallbackService
+from openrouter_service import call_openrouter
+from direct_query_handler import DirectQueryHandler
 
 # --------------------------------------------------------------------------------------
 # Configuration
@@ -48,7 +50,6 @@ fallback_service = DbFallbackService()
 def _startup():
     global engine
     engine = ChatbotEngine()
-
 
 # --------------------------------------------------------------------------------------
 # Sessions en mémoire : chaque utilisateur/onglet a un session_id.
@@ -169,9 +170,36 @@ def chat(req: ChatRequest):
         prefix = random.choice(["Bonjour ! ", "Bonjour, ravi de t'aider. "])
 
     # 3) question métier / guide applicatif -> moteur basé base / fallback API Spring Boot
+    # ── PRIORITY 0 : requêtes directes BDD (tableaux HTML, sans LLM) ────────────
+    direct_handler = DirectQueryHandler(engine.connection if engine else None)
+    direct_html = direct_handler.handle(q)
+    if direct_html:
+        session["history"].append({"question": q, "reponse": direct_html})
+        session["history"] = session["history"][-20:]
+        return ChatResponse(
+            session_id=sid,
+            reponse=prefix + direct_html,
+            reponse_html=prefix + direct_html,
+            table=None,
+            matched=None,
+        )
+
     result = engine.answer(q) if engine else fallback_service.ask(q)
+
+    # 4) si le moteur ne trouve rien de satisfaisant → OpenRouter LLM
+    is_chitchat = not result.get("table") and not result.get("matched")
+    no_data = result.get("matched") == 0 or (
+        result.get("reponse", "").startswith(("Hmm", "Désolé", "Je ne vois"))
+    )
+
+    if (is_chitchat or no_data):
+        llm_reply = call_openrouter(q, session.get("history", []))
+        if llm_reply:
+            result = {"reponse": llm_reply, "table": None, "matched": None}
+
     if not result.get("reponse") and engine is not None:
         result = fallback_service.ask(q)
+
     session["history"].append({"question": q, "reponse": result["reponse"]})
     session["history"] = session["history"][-20:]  # on garde un historique borné
 

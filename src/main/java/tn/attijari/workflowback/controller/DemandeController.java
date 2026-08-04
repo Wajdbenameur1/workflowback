@@ -98,8 +98,12 @@ public class DemandeController {
     public DemandeDetailDto detail(@PathVariable Long id) { return demandeService.getDetail(id); }
 
     @PostMapping
-    public ResponseEntity<DemandeDto> create(@RequestBody CreateDemandeRequest req) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(demandeService.create(req));
+    public ResponseEntity<?> create(@RequestBody CreateDemandeRequest req) {
+        try {
+            return ResponseEntity.status(HttpStatus.CREATED).body(demandeService.create(req));
+        } catch (RuntimeException e) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(e.getMessage());
+        }
     }
 
     @PatchMapping("/{id}/valider-verif")

@@ -10,6 +10,7 @@ import tn.attijari.workflowback.entity.*;
 import tn.attijari.workflowback.entity.Enum.DemandeStatus;
 import tn.attijari.workflowback.entity.Enum.RoleType;
 import tn.attijari.workflowback.entity.Enum.TypeDemande;
+import tn.attijari.workflowback.entity.Enum.AgenceStatus;
 import tn.attijari.workflowback.repository.*;
 
 import java.time.LocalDateTime;
@@ -585,8 +586,27 @@ public class DemandeService {
     // ── Builders entités (AJOUT) ─────────────────────────────────────
 
     private Agence buildOrFindAgence(CreateDemandeRequest req) {
-        if (req.type() == TypeDemande.MODIFICATION && req.partieId() != null)
-            return agenceRepository.findById(req.partieId()).orElseThrow();
+        if (req.type() == TypeDemande.MODIFICATION && req.partieId() != null) {
+            Agence agence = agenceRepository.findById(req.partieId()).orElseThrow();
+            if (agence.getStatus() == AgenceStatus.FERME) {
+                throw new RuntimeException("Impossible de modifier l'agence '" + agence.getNom() + "' : son statut est FERMÉ. Seules les agences ACTIVES peuvent être modifiées.");
+            }
+            // Appliquer les modifications demandées directement sur l'agence
+            Map<String, String> f = req.formData();
+            if (f != null) {
+                if (f.get("codeAgence") != null) agence.setCodeAgence(f.get("codeAgence"));
+                if (f.get("nom")        != null) agence.setNom(f.get("nom"));
+                if (f.get("direction")  != null) agence.setDirection(f.get("direction"));
+                if (f.get("groupe")     != null) agence.setGroupe(f.get("groupe"));
+                if (f.get("address")    != null) agence.setAddress(f.get("address"));
+                if (f.get("telephone")  != null) agence.setTelephone(f.get("telephone"));
+                if (f.get("status")     != null) {
+                    try { agence.setStatus(AgenceStatus.valueOf(f.get("status"))); }
+                    catch (IllegalArgumentException ignored) {}
+                }
+            }
+            return agenceRepository.save(agence);
+        }
         if (req.type() == TypeDemande.SUPPRESSION && req.partieId() != null)
             return agenceRepository.findById(req.partieId()).orElseThrow();
         Map<String, String> f = req.formData();
@@ -594,6 +614,7 @@ public class DemandeService {
         a.setCodeAgence(f.get("codeAgence")); a.setNom(f.get("nom"));
         a.setDirection(f.get("direction"));   a.setGroupe(f.get("groupe"));
         a.setAddress(f.get("address"));
+        a.setStatus(AgenceStatus.ACTIF); // statut par défaut à la création
         return agenceRepository.save(a);
     }
 
