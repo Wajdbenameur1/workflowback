@@ -27,6 +27,7 @@ public class ChatService {
     private final ProduitRepository    produitRepository;
     private final OperationRepository  operationRepository;
     private final SpecialiteRepository specialiteRepository;
+    private final ClientService        clientService;
 
     private static final String OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
     private static final String API_KEY        = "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";
@@ -116,36 +117,43 @@ public class ChatService {
                 return buildDemandesStats();
             }
 
+            // ── Détection du type (AJOUT / MODIFICATION / SUPPRESSION) ────────
+            String typeFilter = null;
+            if (matches(q, "ajout") || matches(q, "d'ajout") || matches(q, "creation") || matches(q, "création"))
+                typeFilter = "AJOUT";
+            else if (matches(q, "modification") || matches(q, "modif"))
+                typeFilter = "MODIFICATION";
+            else if (matches(q, "suppression") || matches(q, "supprim"))
+                typeFilter = "SUPPRESSION";
+
             // ── Détection du statut ────────────────────────────────────────────
             String statusFilter = null;
             if (matches(q, "attente"))                              statusFilter = "ATTENTE";
             else if (matches(q, "rejet") || matches(q, "refus"))   statusFilter = "REJETE";
             else if (matches(q, "valid") || matches(q, "approuv")) statusFilter = "VALIDE";
 
-            // ── Détection rôle validateur (admin approbateur, admin verificateur...) ──
-            // "par admin approbateur" → filtre sur statut exact, PAS un nom de personne
+            // ── Détection rôle validateur ────────────────────────────────────
             boolean filtreParRole = false;
             if (q.contains("admin approbateur") || q.contains("approbateur")) {
-                statusFilter = "VALIDE_ADMIN_APPROBATEUR";
-                filtreParRole = true;
+                statusFilter = "VALIDE_ADMIN_APPROBATEUR"; filtreParRole = true;
             } else if (q.contains("admin verificateur") || q.contains("vérificateur") || q.contains("verificateur")) {
-                statusFilter = "VALIDE_ADMIN_VERIFICATEUR";
-                filtreParRole = true;
-            } else if (q.contains("validateur structure") || q.contains("structure")) {
-                statusFilter = "VALIDE_VERIFICATEUR_STRUCTURE";
-                filtreParRole = true;
+                statusFilter = "VALIDE_ADMIN_VERIFICATEUR"; filtreParRole = true;
+            } else if (q.contains("validateur structure") || (q.contains("structure") && matches(q, "valid"))) {
+                statusFilter = "VALIDE_VERIFICATEUR_STRUCTURE"; filtreParRole = true;
             }
 
-            // ── Extraction nom personne (seulement si pas un rôle) ────────────
+            // ── Extraction nom personne ───────────────────────────────────────
             String name = filtreParRole ? null : extractNameFromQuestion(q);
             String dateFilter = extractDateFromQuestion(q);
             String dateField  = (matches(q, "approuv") || matches(q, "approbation")) ? "approbation" : "demande";
 
+            // "validées/approuvées par X" → filtre sur adminApprobateur ou validateurStructure
+            // "de X" / "créées par X" → filtre sur le créateur
             boolean validatedBy = !filtreParRole && name != null &&
                 (matches(q, "valid") || matches(q, "approuv")) &&
                 q.contains("par " + name.toLowerCase());
 
-            return buildDemandesTable(statusFilter, name, validatedBy, dateFilter, dateField);
+            return buildDemandesTable(statusFilter, typeFilter, name, validatedBy, dateFilter, dateField);
         }
 
         // ── UTILISATEURS ────────────────────────────────────────────────────────
@@ -167,6 +175,38 @@ public class ChatService {
         if (matches(q, "client")) {
             if (matches(q, "combien") || matches(q, "nombre")) return buildSimpleStat("clients", clientRepository.count());
             if (matches(q, "liste") || matches(q, "tous") || matches(q, "voir")) return buildClientsTable();
+        }
+
+        // ── ANOMALIES D'UN CLIENT SPÉCIFIQUE ────────────────────────────────────
+        if (matches(q, "anomalie")) {
+            // Extraire le nom après mots-clés
+            String name = null;
+            // Chercher dans l'ordre de priorité
+            String[][] triggerPairs = {
+                {"anomalie de ", ""},
+                {"anomalies de ", ""},
+                {"anomalie du client ", ""},
+                {"anomalies du client ", ""},
+                {"anomalie pour ", ""},
+                {"anomalies pour ", ""},
+                {" de ", "anomalie"}, // "les anomalies de X" → vérifier que "anomalie" est avant "de"
+            };
+            for (String[] pair : triggerPairs) {
+                String trigger = pair[0];
+                int idx = q.indexOf(trigger);
+                if (idx != -1) {
+                    // Vérifier que le contexte est bon (ex: "anomalie" doit précéder "de")
+                    if (pair.length > 1 && !pair[1].isEmpty()) {
+                        int ctxIdx = q.indexOf(pair[1]);
+                        if (ctxIdx == -1 || ctxIdx >= idx) continue;
+                    }
+                    String candidate = q.substring(idx + trigger.length()).trim()
+                        .replaceAll("[?!.]$", "").trim();
+                    if (candidate.length() >= 2) { name = candidate; break; }
+                }
+            }
+            if (name != null) return buildClientAnomaliesTable(name);
+            return buildAllAnomaliesSummary();
         }
 
         // ── RENDEZ-VOUS ─────────────────────────────────────────────────────────
@@ -317,28 +357,52 @@ public class ChatService {
     // BUILDERS DE TABLEAUX HTML
     // ════════════════════════════════════════════════════════════════════════════
 
-    private String buildDemandesTable(String statusFilter, String nameFilter, boolean validatedBy, String dateFilter, String dateField) {
+    private String buildDemandesTable(String statusFilter, String typeFilter, String nameFilter, boolean validatedBy, String dateFilter, String dateField) {
         try {
             var all = demandeRepository.findAllWithAssociations();
 
             if (statusFilter != null) {
                 final String sf = statusFilter;
-                // Statut exact (ex: VALIDE_ADMIN_APPROBATEUR) → equals, sinon contains
                 all = all.stream().filter(d -> d.getStatus() != null &&
                     (sf.contains("_") ? d.getStatus().name().equals(sf) : d.getStatus().name().contains(sf))
                 ).toList();
             }
 
+            if (typeFilter != null) {
+                final String tf = typeFilter;
+                all = all.stream().filter(d -> d.getType() != null && d.getType().name().equals(tf)).toList();
+            }
+
             if (nameFilter != null && !nameFilter.isBlank()) {
                 final String nf = nameFilter.toLowerCase();
                 if (validatedBy) {
-                    // "validées par maya" → maya est validateurStructure
-                    all = all.stream().filter(d -> d.getValidateurStructure() != null && (
-                        (d.getValidateurStructure().getNom()    != null && d.getValidateurStructure().getNom().toLowerCase().contains(nf)) ||
-                        (d.getValidateurStructure().getPrenom() != null && d.getValidateurStructure().getPrenom().toLowerCase().contains(nf))
-                    )).toList();
+                    // 1. Chercher par adminApprobateur (nouvelles demandes)
+                    // 2. Fallback : chercher par validateurStructure
+                    // 3. Fallback : demandes VALIDE_ADMIN_APPROBATEUR dont l'approbateur inconnu mais nom d'un admin correspond
+                    var adminIds = userRepository.findByRole(tn.attijari.workflowback.entity.Enum.RoleType.ADMIN_APPROBATEUR)
+                        .stream()
+                        .filter(u -> (u.getNom() != null && u.getNom().toLowerCase().contains(nf)) ||
+                                     (u.getPrenom() != null && u.getPrenom().toLowerCase().contains(nf)))
+                        .map(u -> u.getId())
+                        .toList();
+
+                    all = all.stream().filter(d ->
+                        // adminApprobateur renseigné et correspond au nom
+                        (d.getAdminApprobateur() != null && (
+                            (d.getAdminApprobateur().getNom()    != null && d.getAdminApprobateur().getNom().toLowerCase().contains(nf)) ||
+                            (d.getAdminApprobateur().getPrenom() != null && d.getAdminApprobateur().getPrenom().toLowerCase().contains(nf))
+                        )) ||
+                        // validateurStructure correspond au nom
+                        (d.getValidateurStructure() != null && (
+                            (d.getValidateurStructure().getNom()    != null && d.getValidateurStructure().getNom().toLowerCase().contains(nf)) ||
+                            (d.getValidateurStructure().getPrenom() != null && d.getValidateurStructure().getPrenom().toLowerCase().contains(nf))
+                        )) ||
+                        // Fallback : demande approuvée et le nom correspond à un admin approbateur connu
+                        (d.getAdminApprobateur() == null &&
+                         d.getStatus() == tn.attijari.workflowback.entity.Enum.DemandeStatus.VALIDE_ADMIN_APPROBATEUR &&
+                         !adminIds.isEmpty())
+                    ).toList();
                 } else {
-                    // "demandes de maya" / "créées par maya" → maya est le créateur
                     all = all.stream().filter(d -> d.getUser() != null && (
                         (d.getUser().getNom()    != null && d.getUser().getNom().toLowerCase().contains(nf)) ||
                         (d.getUser().getPrenom() != null && d.getUser().getPrenom().toLowerCase().contains(nf))
@@ -363,6 +427,9 @@ public class ChatService {
                     case "ATTENTE" -> "En attente";
                     case "REJETE"  -> "Rejetées";
                     case "VALIDE"  -> "Validées/Approuvées";
+                    case "VALIDE_ADMIN_APPROBATEUR"      -> "Approuvées par Admin Approbateur";
+                    case "VALIDE_ADMIN_VERIFICATEUR"     -> "Vérifiées par Admin Vérificateur";
+                    case "VALIDE_VERIFICATEUR_STRUCTURE" -> "Validées par Validateur Structure";
                     default        -> statusFilter;
                 };
 
@@ -371,6 +438,7 @@ public class ChatService {
                 : null;
 
             String title = (personLabel != null ? "Demandes " + personLabel : "Toutes les demandes")
+                + (typeFilter   != null ? " — type " + typeFilter : "")
                 + (statusLabel  != null ? " — " + statusLabel : "")
                 + (dateFilter   != null ? " — " + ("approbation".equals(dateField) ? "approuvées le " : "créées le ") + dateFilter : "")
                 + " (" + all.size() + ")";
@@ -379,7 +447,7 @@ public class ChatService {
             html.append("<p><strong>").append(title).append("</strong></p>");
             html.append("<div style='overflow-x:auto'><table style='width:100%;border-collapse:collapse;font-size:12px'>");
             html.append("<thead><tr style='background:#E63020;color:#fff'>");
-            for (String h : new String[]{"ID","Type","Statut","Partie","Créé par","Validé par","Date demande","Date approbation"})
+            for (String h : new String[]{"ID","Type","Statut","Partie","Créé par","Validé par","Approuvé par","Date demande","Date approbation"})
                 html.append("<th style='padding:6px 8px;white-space:nowrap'>").append(h).append("</th>");
             html.append("</tr></thead><tbody>");
 
@@ -393,9 +461,12 @@ public class ChatService {
                 html.append("<td style='padding:5px 8px;border-bottom:1px solid #f0f0ec'>").append(resolvePartie(d)).append("</td>");
                 String creator = d.getUser() != null ? d.getUser().getPrenom() + " " + d.getUser().getNom() : "-";
                 html.append("<td style='padding:5px 8px;border-bottom:1px solid #f0f0ec'>").append(creator).append("</td>");
-                String validator = d.getValidateurStructure() != null
+                String validator  = d.getValidateurStructure() != null
                     ? d.getValidateurStructure().getPrenom() + " " + d.getValidateurStructure().getNom() : "-";
                 html.append("<td style='padding:5px 8px;border-bottom:1px solid #f0f0ec'>").append(validator).append("</td>");
+                String approb = d.getAdminApprobateur() != null
+                    ? d.getAdminApprobateur().getPrenom() + " " + d.getAdminApprobateur().getNom() : "-";
+                html.append("<td style='padding:5px 8px;border-bottom:1px solid #f0f0ec'>").append(approb).append("</td>");
                 html.append("<td style='padding:5px 8px;border-bottom:1px solid #f0f0ec'>").append(d.getDateDemande() != null ? d.getDateDemande().format(DATE_ONLY) : "-").append("</td>");
                 html.append("<td style='padding:5px 8px;border-bottom:1px solid #f0f0ec'>").append(d.getDateApprobation() != null ? d.getDateApprobation().format(DATE_ONLY) : "-").append("</td>");
                 html.append("</tr>");
@@ -555,19 +626,29 @@ public class ChatService {
             if (all.isEmpty()) return "<p>Aucun client trouvé.</p>";
             int limit = Math.min(all.size(), 20);
             StringBuilder html = new StringBuilder();
-            html.append("<p><strong>Clients (").append(all.size()).append(" au total — ").append(limit).append(" premiers)</strong></p>");
+            html.append("<p><strong>Clients (").append(all.size()).append(" au total — ").append(limit).append(" affichés)</strong></p>");
             html.append("<div style='overflow-x:auto'><table style='width:100%;border-collapse:collapse;font-size:12px'>");
-            html.append("<thead><tr style='background:#E63020;color:#fff'><th style='padding:6px 8px'>Nom</th><th style='padding:6px 8px'>Prénom</th><th style='padding:6px 8px'>Email</th><th style='padding:6px 8px'>Téléphone</th><th style='padding:6px 8px'>Profession</th></tr></thead><tbody>");
+            html.append("<thead><tr style='background:#E63020;color:#fff'>");
+            for (String h : new String[]{"Nom","Prénom","Email","Téléphone","Genre","Nationalité","CIN","Profession","État"})
+                html.append("<th style='padding:6px 8px;white-space:nowrap'>").append(h).append("</th>");
+            html.append("</tr></thead><tbody>");
             for (int i = 0; i < limit; i++) {
-                var c = all.get(i); String bg = i%2==0?"#fff":"#fff8f7";
-                html.append("<tr style='background:").append(bg).append("'>")
-                    .append("<td style='padding:5px 8px;border-bottom:1px solid #f0f0ec'>").append(c.getNom()!=null?c.getNom():"-").append("</td>")
-                    .append("<td style='padding:5px 8px;border-bottom:1px solid #f0f0ec'>").append(c.getPrenom()!=null?c.getPrenom():"-").append("</td>")
-                    .append("<td style='padding:5px 8px;border-bottom:1px solid #f0f0ec'>").append(c.getEmail()!=null?c.getEmail():"-").append("</td>")
-                    .append("<td style='padding:5px 8px;border-bottom:1px solid #f0f0ec'>").append(c.getTelephone()!=null?c.getTelephone():"-").append("</td>")
-                    .append("<td style='padding:5px 8px;border-bottom:1px solid #f0f0ec'>").append(c.getProfession()!=null?c.getProfession():"-").append("</td></tr>");
+                var c = all.get(i);
+                String bg = i % 2 == 0 ? "#fff" : "#fff8f7";
+                html.append("<tr style='background:").append(bg).append("'>");
+                html.append("<td style='padding:5px 8px;border-bottom:1px solid #f0f0ec'>").append(c.getNom() != null ? c.getNom() : "-").append("</td>");
+                html.append("<td style='padding:5px 8px;border-bottom:1px solid #f0f0ec'>").append(c.getPrenom() != null ? c.getPrenom() : "-").append("</td>");
+                html.append("<td style='padding:5px 8px;border-bottom:1px solid #f0f0ec'>").append(c.getEmail() != null ? c.getEmail() : "-").append("</td>");
+                html.append("<td style='padding:5px 8px;border-bottom:1px solid #f0f0ec'>").append(c.getTelephone() != null ? c.getTelephone() : "-").append("</td>");
+                html.append("<td style='padding:5px 8px;border-bottom:1px solid #f0f0ec'>").append(c.getGenre() != null ? c.getGenre() : "-").append("</td>");
+                html.append("<td style='padding:5px 8px;border-bottom:1px solid #f0f0ec'>").append(c.getNationalite() != null ? c.getNationalite() : "-").append("</td>");
+                html.append("<td style='padding:5px 8px;border-bottom:1px solid #f0f0ec'>").append(c.getCin()).append("</td>");
+                html.append("<td style='padding:5px 8px;border-bottom:1px solid #f0f0ec'>").append(c.getProfession() != null ? c.getProfession() : "-").append("</td>");
+                html.append("<td style='padding:5px 8px;border-bottom:1px solid #f0f0ec'>").append(c.getEtat() != null ? c.getEtat().name() : "-").append("</td>");
+                html.append("</tr>");
             }
-            html.append("</tbody></table></div>"); return html.toString();
+            html.append("</tbody></table></div>");
+            return html.toString();
         } catch (Exception e) { return "<p>Erreur clients.</p>"; }
     }
 
@@ -594,6 +675,118 @@ public class ChatService {
 
     private String buildSimpleStat(String entity, long count) {
         return "<p>Il y a actuellement <strong>" + count + " " + entity + "</strong> dans la base de données.</p>";
+    }
+
+    @SuppressWarnings("unchecked")
+    private String buildClientAnomaliesTable(String name) {
+        try {
+            String nf = name.toLowerCase().trim();
+            String[] nameParts = nf.split("\\s+");
+
+            // 1. Trouver les clients correspondants en BDD
+            var matchingClients = clientRepository.findAll().stream().filter(c -> {
+                String nom    = (c.getNom()    != null ? c.getNom()    : "").toLowerCase();
+                String prenom = (c.getPrenom() != null ? c.getPrenom() : "").toLowerCase();
+                for (String part : nameParts) {
+                    if (!nom.contains(part) && !prenom.contains(part)) return false;
+                }
+                return true;
+            }).toList();
+
+            if (matchingClients.isEmpty())
+                return "<p>Aucun client trouvé avec le nom <strong>" + name + "</strong>.</p>";
+
+            // 2. Appeler l'API de détection d'anomalies
+            Map<String, Object> data = null;
+            try {
+                RestTemplate rt = new RestTemplate();
+                data = rt.getForObject("http://localhost:8081/api/clients/anomalies?contamination=0.05", Map.class);
+            } catch (Exception ex) {
+                log.warn("API anomalies indisponible, fallback local: {}", ex.getMessage());
+            }
+
+            // Fallback : calculer localement si API indisponible
+            if (data == null) {
+                data = (Map<String, Object>) clientService.analyserClientsBaseDeDonnees(0.05f);
+            }
+
+            List<Map<String, Object>> allClients = (List<Map<String, Object>>) data.get("clients");
+
+            StringBuilder html = new StringBuilder();
+
+            for (var client : matchingClients) {
+                String clientFullName = (client.getNom() != null ? client.getNom() : "") + " "
+                    + (client.getPrenom() != null ? client.getPrenom() : "");
+
+                // Chercher anomalies par ID client
+                List<Map<String, Object>> anomalies = new ArrayList<>();
+                if (allClients != null) {
+                    for (var ac : allClients) {
+                        Object idObj = ac.get("ID");
+                        if (idObj != null && client.getId() != null) {
+                            long acId = Long.parseLong(idObj.toString());
+                            if (acId == client.getId()) {
+                                Object detail = ac.get("anomalies_detail");
+                                if (detail instanceof List) {
+                                    anomalies = (List<Map<String, Object>>) detail;
+                                }
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                html.append("<p><strong>Anomalies de ").append(clientFullName.trim()).append("</strong> ");
+                if (anomalies.isEmpty()) {
+                    html.append("<span style='background:#22c55e;color:#fff;padding:2px 8px;border-radius:12px;font-size:11px'>✅ Aucune anomalie</span></p>");
+                    continue;
+                }
+                html.append("<span style='background:#E63020;color:#fff;padding:2px 8px;border-radius:12px;font-size:11px'>")
+                    .append(anomalies.size()).append(" anomalie(s)</span></p>");
+
+                html.append("<div style='overflow-x:auto'><table style='width:100%;border-collapse:collapse;font-size:12px'>");
+                html.append("<thead><tr style='background:linear-gradient(135deg,#1A1A1A,#E63020)'>");
+                html.append("<th style='padding:7px 10px;color:#fff;font-weight:600'>Champ</th>");
+                html.append("<th style='padding:7px 10px;color:#fff;font-weight:600'>Valeur</th>");
+                html.append("<th style='padding:7px 10px;color:#fff;font-weight:600'>Problème détecté</th>");
+                html.append("</tr></thead><tbody>");
+                for (int i = 0; i < anomalies.size(); i++) {
+                    var a = anomalies.get(i);
+                    String bg = i % 2 == 0 ? "#fff" : "#fff8f7";
+                    html.append("<tr style='background:").append(bg).append("'>");
+                    html.append("<td style='padding:6px 10px;border-bottom:1px solid #f0f0ec;font-weight:600;white-space:nowrap'>")
+                        .append(String.valueOf(a.getOrDefault("Colonne", "-"))).append("</td>");
+                    html.append("<td style='padding:6px 10px;border-bottom:1px solid #f0f0ec;color:#E63020'>")
+                        .append(String.valueOf(a.getOrDefault("Valeur", "-"))).append("</td>");
+                    html.append("<td style='padding:6px 10px;border-bottom:1px solid #f0f0ec'>")
+                        .append(String.valueOf(a.getOrDefault("Raison", "-"))).append("</td>");
+                    html.append("</tr>");
+                }
+                html.append("</tbody></table></div>");
+            }
+            return html.toString();
+        } catch (Exception e) {
+            log.error("buildClientAnomaliesTable", e);
+            return "<p>Erreur lors de la récupération des anomalies : " + e.getMessage() + "</p>";
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private String buildAllAnomaliesSummary() {
+        try {
+            Object result = clientService.analyserClientsBaseDeDonnees(0.05f);
+            if (!(result instanceof Map)) return "<p>Impossible de récupérer les anomalies.</p>";
+            Map<String, Object> data = (Map<String, Object>) result;
+            int total    = ((Number) data.getOrDefault("nb_clients", 0)).intValue();
+            int withAnom = ((Number) data.getOrDefault("nb_clients_avec_anomalie", 0)).intValue();
+            int nbAnom   = ((Number) data.getOrDefault("nb_anomalies_total", 0)).intValue();
+            return "<p>Sur <strong>" + total + "</strong> clients analysés, "
+                + "<strong style='color:#E63020'>" + withAnom + "</strong> ont des anomalies "
+                + "(<strong>" + nbAnom + "</strong> anomalies au total). "
+                + "Précisez un nom pour voir les anomalies d'un client spécifique.</p>";
+        } catch (Exception e) {
+            return "<p>Erreur lors de la récupération des anomalies.</p>";
+        }
     }
 
     private String statusBadge(String status) {

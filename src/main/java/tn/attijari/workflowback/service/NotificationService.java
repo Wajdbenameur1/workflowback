@@ -25,6 +25,7 @@ public class NotificationService {
     private final EmailService           emailService;
 
     // ── Usage interne (appelé par DemandeService) ────────────────────
+    @org.springframework.scheduling.annotation.Async
     public void createInternal(Long userId, String title, String message, String link) {
         userRepository.findById(userId).ifPresent(user -> {
             Notification notif = Notification.builder()

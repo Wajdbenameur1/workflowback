@@ -71,7 +71,7 @@ public class DemandeService {
 
         // ATTENTE (à valider) + tous les autres statuses (déjà traitées)
         return demandeRepository.findByStatusIn(
-                List.of(DemandeStatus.ATTENTE, DemandeStatus.VALIDE_VERIFICATEUR_STRUCTURE, DemandeStatus.VALIDE_ADMIN_VERIFICATEUR, DemandeStatus.VALIDE_ADMIN_APPROBATEUR, DemandeStatus.VALIDE, DemandeStatus.REJETE)
+                List.of(DemandeStatus.ATTENTE, DemandeStatus.VALIDE_VERIFICATEUR_STRUCTURE, DemandeStatus.VALIDE_ADMIN_VERIFICATEUR, DemandeStatus.VALIDE_ADMIN_APPROBATEUR, DemandeStatus.VALIDE_ADMIN_APPROBATEUR, DemandeStatus.REJETE)
         ).stream()
                 .filter(d -> d.getUser() != null && pmIds.contains(d.getUser().getId()))
                 .map(this::toDto).toList();
@@ -100,14 +100,14 @@ public class DemandeService {
     // ADMIN_APPROBATEUR : demandes à approuver (VALIDE_ADMIN_VERIFICATEUR) + déjà approuvées (VALIDE_ADMIN_APPROBATEUR, VALIDE) + rejetées
   public List<DemandeDto> findForAdminApprobDashboard() {
     return demandeRepository.findByStatusIn(
-      List.of(DemandeStatus.VALIDE_ADMIN_VERIFICATEUR, DemandeStatus.VALIDE_ADMIN_APPROBATEUR, DemandeStatus.VALIDE, DemandeStatus.REJETE)
+      List.of(DemandeStatus.VALIDE_ADMIN_VERIFICATEUR, DemandeStatus.VALIDE_ADMIN_APPROBATEUR, DemandeStatus.VALIDE_ADMIN_APPROBATEUR, DemandeStatus.REJETE)
     ).stream().map(this::toDto).toList();
   }
 
   // ADMIN_VERIFICATEUR : demandes à vérifier (VALIDE_VERIFICATEUR_STRUCTURE) + déjà vérifiées (VALIDE_ADMIN_VERIFICATEUR, VALIDE_ADMIN_APPROBATEUR, VALIDE, REJETE)
   public List<DemandeDto> findForAdminVerifDashboard() {
     return demandeRepository.findByStatusIn(
-      List.of(DemandeStatus.VALIDE_VERIFICATEUR_STRUCTURE, DemandeStatus.VALIDE_ADMIN_VERIFICATEUR, DemandeStatus.VALIDE_ADMIN_APPROBATEUR, DemandeStatus.VALIDE, DemandeStatus.REJETE)
+      List.of(DemandeStatus.VALIDE_VERIFICATEUR_STRUCTURE, DemandeStatus.VALIDE_ADMIN_VERIFICATEUR, DemandeStatus.VALIDE_ADMIN_APPROBATEUR, DemandeStatus.VALIDE_ADMIN_APPROBATEUR, DemandeStatus.REJETE)
     ).stream().map(this::toDto).toList();
   }
 
@@ -121,7 +121,7 @@ public class DemandeService {
         long aVerifier = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_VERIFICATEUR_STRUCTURE).count();
         long enAttenteStructure = all.stream().filter(d -> d.getStatus() == DemandeStatus.ATTENTE).count();
         long enAttenteApprob = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_VERIFICATEUR).count();
-        long validees = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_APPROBATEUR || d.getStatus() == DemandeStatus.VALIDE).count();
+        long validees = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_APPROBATEUR || d.getStatus() == DemandeStatus.VALIDE_ADMIN_APPROBATEUR).count();
         long rejetees = all.stream().filter(d -> d.getStatus() == DemandeStatus.REJETE).count();
         long verifiees = enAttenteApprob + validees;
 
@@ -145,7 +145,7 @@ public class DemandeService {
         Map<String, Long> stats = new LinkedHashMap<>();
         
         long aApprouver = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_VERIFICATEUR).count();
-        long approuvees = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_APPROBATEUR || d.getStatus() == DemandeStatus.VALIDE).count();
+        long approuvees = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_APPROBATEUR || d.getStatus() == DemandeStatus.VALIDE_ADMIN_APPROBATEUR).count();
         long enCours = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_VERIFICATEUR_STRUCTURE).count();
         long enAttente = all.stream().filter(d -> d.getStatus() == DemandeStatus.ATTENTE).count();
         long rejetees = all.stream().filter(d -> d.getStatus() == DemandeStatus.REJETE).count();
@@ -173,7 +173,7 @@ public class DemandeService {
         Map<String, Long> stats = new LinkedHashMap<>();
         
         long aValider = all.stream().filter(d -> d.getStatus() == DemandeStatus.ATTENTE).count();
-        long validees = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_APPROBATEUR || d.getStatus() == DemandeStatus.VALIDE).count();
+        long validees = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_APPROBATEUR || d.getStatus() == DemandeStatus.VALIDE_ADMIN_APPROBATEUR).count();
         long enAttenteVerif = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_VERIFICATEUR_STRUCTURE).count();
         long enAttenteApprob = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_VERIFICATEUR).count();
         long nonConformes = all.stream().filter(d -> d.getStatus() == DemandeStatus.REJETE).count();
@@ -195,7 +195,7 @@ public class DemandeService {
         Map<String, Long> stats = new LinkedHashMap<>();
         
         long enCours = all.stream().filter(d -> d.getStatus() == DemandeStatus.ATTENTE || d.getStatus() == DemandeStatus.VALIDE_VERIFICATEUR_STRUCTURE || d.getStatus() == DemandeStatus.VALIDE_ADMIN_VERIFICATEUR).count();
-        long validees = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_APPROBATEUR || d.getStatus() == DemandeStatus.VALIDE).count();
+        long validees = all.stream().filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_APPROBATEUR || d.getStatus() == DemandeStatus.VALIDE_ADMIN_APPROBATEUR).count();
         long rejetees = all.stream().filter(d -> d.getStatus() == DemandeStatus.REJETE).count();
         
         stats.put("total", (long) all.size());
@@ -360,10 +360,14 @@ public class DemandeService {
     }
 
     @Transactional
-    public DemandeDto validerParAdminApprob(Long id) {
+    public DemandeDto validerParAdminApprob(Long id, Long approbateurId) {
         Demande d = getOrThrow(id);
-        d.setStatus(DemandeStatus.VALIDE);
+        d.setStatus(DemandeStatus.VALIDE_ADMIN_APPROBATEUR);
         d.setDateApprobation(LocalDateTime.now());
+        // Stocker l'approbateur
+        if (approbateurId != null) {
+            userRepository.findById(approbateurId).ifPresent(d::setAdminApprobateur);
+        }
         Demande saved = demandeRepository.save(d);
         notifyOnStatusChange(saved,
                 "Demande #D-" + id + " approuvée définitivement",

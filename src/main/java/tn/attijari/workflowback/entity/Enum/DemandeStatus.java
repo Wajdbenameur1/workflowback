@@ -5,6 +5,5 @@ public enum DemandeStatus {
     VALIDE_VERIFICATEUR_STRUCTURE,
     VALIDE_ADMIN_VERIFICATEUR,
     VALIDE_ADMIN_APPROBATEUR,
-    VALIDE, // Keep for existing data
     REJETE
 }

@@ -112,8 +112,10 @@ public class DemandeController {
     }
 
     @PatchMapping("/{id}/valider-approb")
-    public ResponseEntity<DemandeDto> validerApprob(@PathVariable Long id) {
-        return ResponseEntity.ok(demandeService.validerParAdminApprob(id));
+    public ResponseEntity<DemandeDto> validerApprob(@PathVariable Long id,
+                                                     @RequestBody(required = false) Map<String, Long> body) {
+        Long approbateurId = (body != null) ? body.get("approbateurId") : null;
+        return ResponseEntity.ok(demandeService.validerParAdminApprob(id, approbateurId));
     }
 
     @PatchMapping("/{id}/valider-verificateur")

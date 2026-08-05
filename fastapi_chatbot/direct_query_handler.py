@@ -438,15 +438,41 @@ class DirectQueryHandler:
     def _clients_table(self) -> str:
         try:
             with self.conn.cursor() as cur:
-                cur.execute("SELECT nom, prenom, email, telephone, profession FROM client ORDER BY nom LIMIT 20")
-                rows = cur.fetchall()
+                # Récupérer les vraies colonnes disponibles
+                cur.execute("""
+                    SELECT column_name FROM information_schema.columns
+                    WHERE table_schema = 'public' AND table_name = 'client'
+                    ORDER BY ordinal_position
+                """)
+                cols = [r[0] for r in cur.fetchall()]
                 cur.execute("SELECT COUNT(*) FROM client")
                 total = cur.fetchone()[0]
+
+                # Colonnes préférées selon ce qui existe
+                wanted = ["nom", "prenom", "email", "telephone", "profession",
+                          "genre", "nationalite", "adresse", "cin", "etat"]
+                display = [c for c in wanted if c in cols]
+                if not display:
+                    display = cols[:6]
+
+                cols_sql = ", ".join(f'"{c}"' for c in display)
+                cur.execute(f"SELECT {cols_sql} FROM client ORDER BY id LIMIT 20")
+                rows = cur.fetchall()
+
             if not rows:
                 return "<p>Aucun client trouvé.</p>"
-            html = [f"<p><strong>Clients ({total} au total — {len(rows)} premiers)</strong></p>"]
+
+            headers = {
+                "nom": "Nom", "prenom": "Prénom", "email": "Email",
+                "telephone": "Téléphone", "profession": "Profession",
+                "genre": "Genre", "nationalite": "Nationalité",
+                "adresse": "Adresse", "cin": "CIN", "etat": "État"
+            }
+            display_headers = [headers.get(c, c) for c in display]
+
+            html = [f"<p><strong>Clients ({total} au total — {len(rows)} affichés)</strong></p>"]
             html.append("<div style='overflow-x:auto'><table style='width:100%;border-collapse:collapse;font-size:12px'>")
-            html.append(table_header("Nom","Prénom","Email","Téléphone","Profession"))
+            html.append(table_header(*display_headers))
             html.append("<tbody>")
             for i, r in enumerate(rows):
                 bg = row_style(i)
