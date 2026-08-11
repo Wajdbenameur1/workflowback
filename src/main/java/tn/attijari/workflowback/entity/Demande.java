@@ -57,6 +57,14 @@ public class Demande {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JsonIgnore
+    private Users adminVerificateur;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JsonIgnore
+    private Users adminApprobateur;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JsonIgnore
     private Agence agence;
     @ManyToOne(fetch = FetchType.LAZY)
     @JsonIgnore

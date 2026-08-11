@@ -42,6 +42,9 @@ public interface DemandeRepository extends JpaRepository<Demande, Long> {
         + "LEFT JOIN FETCH d.agence "
         + "LEFT JOIN FETCH d.marche "
         + "LEFT JOIN FETCH d.segment "
-        + "LEFT JOIN FETCH d.segment.sousSegment")
+        + "LEFT JOIN FETCH d.segment.sousSegment "
+        + "LEFT JOIN FETCH d.validateurStructure "
+        + "LEFT JOIN FETCH d.adminVerificateur "
+        + "LEFT JOIN FETCH d.adminApprobateur")
     List<Demande> findAllWithAssociations();
 }
