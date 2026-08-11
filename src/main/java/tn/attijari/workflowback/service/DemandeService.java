@@ -13,6 +13,7 @@ import tn.attijari.workflowback.entity.Enum.TypeDemande;
 import tn.attijari.workflowback.entity.Enum.AgenceStatus;
 import tn.attijari.workflowback.repository.*;
 
+import jakarta.annotation.PostConstruct;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -318,9 +319,11 @@ public class DemandeService {
 
         Demande demande = new Demande();
         demande.setType(req.type());
-        // Si c'est un VALIDATEUR_STRUCTURE qui crée la demande, statut direct VALIDE_ADMIN_VERIFICATEUR
+        // Circuit de validation :
+        // PROFIL_METIER → ATTENTE → VALIDE_VERIFICATEUR_STRUCTURE → VALIDE_ADMIN_VERIFICATEUR → VALIDE_ADMIN_APPROBATEUR
+        // VALIDATEUR_STRUCTURE → VALIDE_VERIFICATEUR_STRUCTURE → VALIDE_ADMIN_VERIFICATEUR → VALIDE_ADMIN_APPROBATEUR
         if (user.getRole() == RoleType.VALIDATEUR_STRUCTURE) {
-            demande.setStatus(DemandeStatus.VALIDE_ADMIN_VERIFICATEUR);
+            demande.setStatus(DemandeStatus.VALIDE_VERIFICATEUR_STRUCTURE);
             demande.setValidateurStructure(user);
         } else {
             demande.setStatus(DemandeStatus.ATTENTE);
@@ -348,9 +351,12 @@ public class DemandeService {
     // ── Actions ─────────────────────────────────────────────────────
 
     @Transactional
-    public DemandeDto validerParAdminVerif(Long id) {
+    public DemandeDto validerParAdminVerif(Long id, Long verificateurId) {
         Demande d = getOrThrow(id);
         d.setStatus(DemandeStatus.VALIDE_ADMIN_VERIFICATEUR);
+        if (verificateurId != null) {
+            userRepository.findById(verificateurId).ifPresent(d::setAdminVerificateur);
+        }
         Demande saved = demandeRepository.save(d);
         notifyOnStatusChange(saved,
                 "Demande #D-" + id + " vérifiée par Admin Vérificateur",
@@ -535,6 +541,27 @@ public class DemandeService {
                 d.getUser() != null ? d.getUser().getNom()    : "",
                 d.getUser() != null ? d.getUser().getPrenom() : ""
         );
+    }
+
+    /**
+     * Migration : endpoint manuel si besoin de relancer.
+     */
+    @Transactional
+    public int migrerAdminApprobateur() {
+        List<Users> admins = userRepository.findByRole(RoleType.ADMIN_APPROBATEUR);
+        if (admins.isEmpty()) return 0;
+        Users defaultAdmin = admins.get(0); // premier admin approbateur par défaut
+
+        List<Demande> toMigrate = demandeRepository.findAllWithAssociations().stream()
+            .filter(d -> d.getStatus() == DemandeStatus.VALIDE_ADMIN_APPROBATEUR
+                      && d.getAdminApprobateur() == null)
+            .toList();
+
+        for (Demande d : toMigrate) {
+            d.setAdminApprobateur(defaultAdmin);
+        }
+        demandeRepository.saveAll(toMigrate);
+        return toMigrate.size();
     }
 
     private DemandeDetailDto toDetailDto(Demande d) {

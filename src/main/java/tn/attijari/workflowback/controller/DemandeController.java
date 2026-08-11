@@ -97,6 +97,12 @@ public class DemandeController {
     @GetMapping("/{id}/detail")
     public DemandeDetailDto detail(@PathVariable Long id) { return demandeService.getDetail(id); }
 
+    @PostMapping("/migrate-approbateur")
+    public ResponseEntity<String> migrateApprobateur() {
+        int count = demandeService.migrerAdminApprobateur();
+        return ResponseEntity.ok(count + " demandes migrées avec adminApprobateur.");
+    }
+
     @PostMapping
     public ResponseEntity<?> create(@RequestBody CreateDemandeRequest req) {
         try {
@@ -107,14 +113,22 @@ public class DemandeController {
     }
 
     @PatchMapping("/{id}/valider-verif")
-    public ResponseEntity<DemandeDto> validerVerif(@PathVariable Long id) {
-        return ResponseEntity.ok(demandeService.validerParAdminVerif(id));
+    public ResponseEntity<DemandeDto> validerVerif(@PathVariable Long id,
+                                                    @RequestBody(required = false) Map<String, Object> body) {
+        Long verificateurId = null;
+        if (body != null && body.get("verificateurId") instanceof Number n) {
+            verificateurId = n.longValue();
+        }
+        return ResponseEntity.ok(demandeService.validerParAdminVerif(id, verificateurId));
     }
 
     @PatchMapping("/{id}/valider-approb")
     public ResponseEntity<DemandeDto> validerApprob(@PathVariable Long id,
-                                                     @RequestBody(required = false) Map<String, Long> body) {
-        Long approbateurId = (body != null) ? body.get("approbateurId") : null;
+                                                     @RequestBody(required = false) Map<String, Object> body) {
+        Long approbateurId = null;
+        if (body != null && body.get("approbateurId") instanceof Number n) {
+            approbateurId = n.longValue();
+        }
         return ResponseEntity.ok(demandeService.validerParAdminApprob(id, approbateurId));
     }
 

@@ -376,32 +376,54 @@ public class ChatService {
             if (nameFilter != null && !nameFilter.isBlank()) {
                 final String nf = nameFilter.toLowerCase();
                 if (validatedBy) {
-                    // 1. Chercher par adminApprobateur (nouvelles demandes)
-                    // 2. Fallback : chercher par validateurStructure
-                    // 3. Fallback : demandes VALIDE_ADMIN_APPROBATEUR dont l'approbateur inconnu mais nom d'un admin correspond
-                    var adminIds = userRepository.findByRole(tn.attijari.workflowback.entity.Enum.RoleType.ADMIN_APPROBATEUR)
+                    String[] nameParts = nf.split("\\s+");
+
+                    // Chercher les admin approbateurs dont le nom correspond (fallback anciennes demandes)
+                    var matchingApprobateurIds = userRepository.findAll()
                         .stream()
-                        .filter(u -> (u.getNom() != null && u.getNom().toLowerCase().contains(nf)) ||
-                                     (u.getPrenom() != null && u.getPrenom().toLowerCase().contains(nf)))
+                        .filter(u -> u.getRole() == tn.attijari.workflowback.entity.Enum.RoleType.ADMIN_APPROBATEUR)
+                        .filter(u -> {
+                            String full = ((u.getNom() != null ? u.getNom() : "") + " "
+                                + (u.getPrenom() != null ? u.getPrenom() : "")).toLowerCase();
+                            for (String p : nameParts) { if (!full.contains(p)) return false; }
+                            return true;
+                        })
                         .map(u -> u.getId())
                         .toList();
 
-                    all = all.stream().filter(d ->
-                        // adminApprobateur renseigné et correspond au nom
-                        (d.getAdminApprobateur() != null && (
-                            (d.getAdminApprobateur().getNom()    != null && d.getAdminApprobateur().getNom().toLowerCase().contains(nf)) ||
-                            (d.getAdminApprobateur().getPrenom() != null && d.getAdminApprobateur().getPrenom().toLowerCase().contains(nf))
-                        )) ||
-                        // validateurStructure correspond au nom
-                        (d.getValidateurStructure() != null && (
-                            (d.getValidateurStructure().getNom()    != null && d.getValidateurStructure().getNom().toLowerCase().contains(nf)) ||
-                            (d.getValidateurStructure().getPrenom() != null && d.getValidateurStructure().getPrenom().toLowerCase().contains(nf))
-                        )) ||
-                        // Fallback : demande approuvée et le nom correspond à un admin approbateur connu
-                        (d.getAdminApprobateur() == null &&
-                         d.getStatus() == tn.attijari.workflowback.entity.Enum.DemandeStatus.VALIDE_ADMIN_APPROBATEUR &&
-                         !adminIds.isEmpty())
-                    ).toList();
+                    all = all.stream().filter(d -> {
+                        String[] parts = nf.split("\\s+");
+
+                        // Helper : vérifie que tous les mots du nom sont dans le nom complet
+                        java.util.function.BiFunction<String, String, Boolean> nameMatch = (nom, prenom) -> {
+                            String full = ((nom != null ? nom : "") + " " + (prenom != null ? prenom : "")).toLowerCase();
+                            for (String p : parts) { if (!full.contains(p)) return false; }
+                            return true;
+                        };
+
+                        // 1. adminApprobateur renseigné
+                        if (d.getAdminApprobateur() != null &&
+                            nameMatch.apply(d.getAdminApprobateur().getNom(), d.getAdminApprobateur().getPrenom()))
+                            return true;
+
+                        // 2. adminVerificateur renseigné
+                        if (d.getAdminVerificateur() != null &&
+                            nameMatch.apply(d.getAdminVerificateur().getNom(), d.getAdminVerificateur().getPrenom()))
+                            return true;
+
+                        // 3. validateurStructure renseigné
+                        if (d.getValidateurStructure() != null &&
+                            nameMatch.apply(d.getValidateurStructure().getNom(), d.getValidateurStructure().getPrenom()))
+                            return true;
+
+                        // 4. Fallback anciennes demandes VALIDE_ADMIN_APPROBATEUR sans approbateur renseigné
+                        if (d.getAdminApprobateur() == null &&
+                            d.getStatus() == tn.attijari.workflowback.entity.Enum.DemandeStatus.VALIDE_ADMIN_APPROBATEUR &&
+                            !matchingApprobateurIds.isEmpty())
+                            return true;
+
+                        return false;
+                    }).toList();
                 } else {
                     all = all.stream().filter(d -> d.getUser() != null && (
                         (d.getUser().getNom()    != null && d.getUser().getNom().toLowerCase().contains(nf)) ||
@@ -447,7 +469,7 @@ public class ChatService {
             html.append("<p><strong>").append(title).append("</strong></p>");
             html.append("<div style='overflow-x:auto'><table style='width:100%;border-collapse:collapse;font-size:12px'>");
             html.append("<thead><tr style='background:#E63020;color:#fff'>");
-            for (String h : new String[]{"ID","Type","Statut","Partie","Créé par","Validé par","Approuvé par","Date demande","Date approbation"})
+            for (String h : new String[]{"ID","Type","Statut","Partie","Créé par","Validé par","Vérifié par","Approuvé par","Date demande","Date approbation"})
                 html.append("<th style='padding:6px 8px;white-space:nowrap'>").append(h).append("</th>");
             html.append("</tr></thead><tbody>");
 
@@ -464,6 +486,9 @@ public class ChatService {
                 String validator  = d.getValidateurStructure() != null
                     ? d.getValidateurStructure().getPrenom() + " " + d.getValidateurStructure().getNom() : "-";
                 html.append("<td style='padding:5px 8px;border-bottom:1px solid #f0f0ec'>").append(validator).append("</td>");
+                String verif = d.getAdminVerificateur() != null
+                    ? d.getAdminVerificateur().getPrenom() + " " + d.getAdminVerificateur().getNom() : "-";
+                html.append("<td style='padding:5px 8px;border-bottom:1px solid #f0f0ec'>").append(verif).append("</td>");
                 String approb = d.getAdminApprobateur() != null
                     ? d.getAdminApprobateur().getPrenom() + " " + d.getAdminApprobateur().getNom() : "-";
                 html.append("<td style='padding:5px 8px;border-bottom:1px solid #f0f0ec'>").append(approb).append("</td>");
