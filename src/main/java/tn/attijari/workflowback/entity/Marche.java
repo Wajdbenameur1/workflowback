@@ -29,6 +29,7 @@ public class Marche {
     @JsonIgnore
     private List<Segment> segments;
     @OneToMany
+    @JsonIgnore
     private List<Client> clients;
 
 }

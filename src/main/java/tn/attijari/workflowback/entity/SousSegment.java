@@ -25,6 +25,8 @@ public class SousSegment {
     @OneToOne(fetch = FetchType.LAZY)
     @JsonIgnore
     private Segment segment;
+
     @OneToMany
+    @JsonIgnore
     private List<Client> clients;
 }
