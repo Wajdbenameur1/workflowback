@@ -49,10 +49,10 @@ public class ChatService {
     }
 
     public Map<String, String> chat(String sessionId, String userMessage) {
-        return chat(sessionId, userMessage, null);
+        return chat(sessionId, userMessage, null, null);
     }
 
-    public Map<String, String> chat(String sessionId, String userMessage, Long userId) {
+    public Map<String, String> chat(String sessionId, String userMessage, Long userId, String userRole) {
         if (sessionId == null || !sessions.containsKey(sessionId)) {
             sessionId = UUID.randomUUID().toString();
             sessions.put(sessionId, new ArrayList<>());
@@ -60,25 +60,35 @@ public class ChatService {
         List<Map<String, String>> history = sessions.get(sessionId);
         String q = userMessage.toLowerCase().trim();
 
+        // ── PROFIL_METIER : accès restreint à ses propres demandes ──────────
+        if ("PROFIL_METIER".equals(userRole)) {
+            return handleProfilMetierChat(sessionId, history, q, userMessage, userId);
+        }
+
+        // ── VALIDATEUR_STRUCTURE : ses demandes + demandes à valider ─────────
+        if ("VALIDATEUR_STRUCTURE".equals(userRole)) {
+            return handleValidateurStructureChat(sessionId, history, q, userMessage, userId);
+        }
+
+        // ── ADMIN_VERIFICATEUR : demandes à vérifier uniquement ──────────────
+        if ("ADMIN_VERIFICATEUR".equals(userRole)) {
+            return handleAdminVerificateurChat(sessionId, history, q, userMessage, userId);
+        }
+
         // ── "mes demandes" → filtre par userId connecté ──────────────────────
-        // Détection stricte : seulement si la question commence par "mes" ou contient "mes demandes"
-        // et ne contient PAS de référence à une autre personne ("par X", "de X", "admin", etc.)
         boolean isMesDemandes = userId != null && (
-            q.startsWith("mes demande") ||
-            q.startsWith("ma demande") ||
-            q.contains(" mes demandes") ||
-            q.contains(" ma demande")
+            q.startsWith("mes demande") || q.startsWith("ma demande") ||
+            q.contains(" mes demandes") || q.contains(" ma demande")
         ) && !matches(q, "par ") && !matches(q, "admin") && !matches(q, "approbateur") && !matches(q, "verificateur");
 
         if (isMesDemandes) {
             String statusFilter = null;
             if (matches(q, "attente"))                              statusFilter = "ATTENTE";
             else if (matches(q, "rejet") || matches(q, "refus"))   statusFilter = "REJETE";
-            else if (matches(q, "valid") || matches(q, "approuv")) statusFilter = "VALIDE";
+            else if (matches(q, "valid") || matches(q, "approuv")) statusFilter = "VALIDE_ADMIN_APPROBATEUR";
 
             String dateFilter = extractDateFromQuestion(q);
             String dateField  = (matches(q, "approuv") || matches(q, "approbation")) ? "approbation" : "demande";
-
             String directReply = buildMesDemandesTable(userId, statusFilter, dateFilter, dateField);
             history.add(Map.of("role", "user", "content", userMessage));
             history.add(Map.of("role", "assistant", "content", directReply));
@@ -99,6 +109,132 @@ public class ChatService {
         messages.add(Map.of("role", "user", "content", userMessage));
 
         String reply = callOpenRouter(messages);
+        history.add(Map.of("role", "user", "content", userMessage));
+        history.add(Map.of("role", "assistant", "content", reply));
+        return Map.of("sessionId", sessionId, "reponse", reply);
+    }
+
+    /** Chat restreint pour VALIDATEUR_STRUCTURE */
+    private Map<String, String> handleValidateurStructureChat(String sessionId,
+            List<Map<String, String>> history, String q, String userMessage, Long userId) {
+
+        String reply;
+
+        if (matches(q, "demande")) {
+            String statusFilter = null;
+            if (matches(q, "attente"))                              statusFilter = "ATTENTE";
+            else if (matches(q, "rejet") || matches(q, "refus"))   statusFilter = "REJETE";
+            else if (matches(q, "valid") || matches(q, "approuv")) statusFilter = "VALIDE_ADMIN_APPROBATEUR";
+
+            if (matches(q, "combien") || matches(q, "nombre") || matches(q, "stats")) {
+                reply = buildMesDemandesStats(userId);
+            } else if (matches(q, "mes ") || q.startsWith("mes ") || matches(q, "ma ")) {
+                String dateFilter = extractDateFromQuestion(q);
+                String dateField  = (matches(q, "approuv") || matches(q, "approbation")) ? "approbation" : "demande";
+                reply = buildMesDemandesTable(userId, statusFilter, dateFilter, dateField);
+            } else {
+                // Accès aux demandes à valider (ATTENTE)
+                String dateFilter = extractDateFromQuestion(q);
+                String dateField  = (matches(q, "approuv") || matches(q, "approbation")) ? "approbation" : "demande";
+                reply = buildDemandesTable(statusFilter != null ? statusFilter : "ATTENTE",
+                        null, null, false, dateFilter, dateField);
+            }
+        } else if (matches(q, "comment") || matches(q, "aide") || matches(q, "circuit")) {
+            List<Map<String, String>> msgs = new ArrayList<>();
+            msgs.add(Map.of("role", "system", "content",
+                "Tu es l'assistant pour un Validateur Structure de l'application Workflow Attijari Bank. " +
+                "Réponds UNIQUEMENT sur : valider des demandes, créer des demandes, suivre ses demandes, le circuit de validation. " +
+                "Réponds en français de façon concise."));
+            msgs.add(Map.of("role", "user", "content", userMessage));
+            reply = callOpenRouter(msgs);
+        } else {
+            reply = "<p>En tant que Validateur Structure, je peux vous aider sur :<br>" +
+                    "• <strong>Vos demandes</strong> : « mes demandes », « demandes en attente »<br>" +
+                    "• <strong>Statistiques</strong> : « combien de demandes j'ai »<br>" +
+                    "• <strong>Guide</strong> : « comment valider une demande »</p>";
+        }
+
+        history.add(Map.of("role", "user", "content", userMessage));
+        history.add(Map.of("role", "assistant", "content", reply));
+        return Map.of("sessionId", sessionId, "reponse", reply);
+    }
+
+    /** Chat restreint pour ADMIN_VERIFICATEUR */
+    private Map<String, String> handleAdminVerificateurChat(String sessionId,
+            List<Map<String, String>> history, String q, String userMessage, Long userId) {
+
+        String reply;
+
+        if (matches(q, "demande")) {
+            // Admin vérificateur voit les demandes à vérifier + ses stats
+            String statusFilter = null;
+            if (matches(q, "attente") || matches(q, "verif") || matches(q, "à vérifier"))
+                statusFilter = "VALIDE_VERIFICATEUR_STRUCTURE";
+            else if (matches(q, "rejet") || matches(q, "refus"))
+                statusFilter = "REJETE";
+            else if (matches(q, "valid") || matches(q, "approuv"))
+                statusFilter = "VALIDE_ADMIN_VERIFICATEUR";
+
+            if (matches(q, "combien") || matches(q, "nombre") || matches(q, "stats")) {
+                reply = buildDemandesStats();
+            } else {
+                String name = extractNameFromQuestion(q);
+                String dateFilter = extractDateFromQuestion(q);
+                String dateField  = (matches(q, "approuv") || matches(q, "approbation")) ? "approbation" : "demande";
+                reply = buildDemandesTable(statusFilter, null, name, false, dateFilter, dateField);
+            }
+        } else if (matches(q, "comment") || matches(q, "aide") || matches(q, "circuit")) {
+            List<Map<String, String>> msgs = new ArrayList<>();
+            msgs.add(Map.of("role", "system", "content",
+                "Tu es l'assistant pour un Admin Vérificateur de l'application Workflow Attijari Bank. " +
+                "Réponds UNIQUEMENT sur : vérifier des demandes, le circuit de validation, les demandes à traiter. " +
+                "Réponds en français de façon concise."));
+            msgs.add(Map.of("role", "user", "content", userMessage));
+            reply = callOpenRouter(msgs);
+        } else {
+            reply = "<p>En tant qu'Admin Vérificateur, je peux vous aider sur :<br>" +
+                    "• <strong>Demandes à vérifier</strong> : « demandes à vérifier », « demandes en attente de vérification »<br>" +
+                    "• <strong>Statistiques</strong> : « combien de demandes »<br>" +
+                    "• <strong>Filtres</strong> : « demandes rejetées », « demandes validées »</p>";
+        }
+
+        history.add(Map.of("role", "user", "content", userMessage));
+        history.add(Map.of("role", "assistant", "content", reply));
+        return Map.of("sessionId", sessionId, "reponse", reply);
+    }
+    private Map<String, String> handleProfilMetierChat(String sessionId,
+            List<Map<String, String>> history, String q, String userMessage, Long userId) {
+
+        String reply;
+
+        if (matches(q, "demande")) {
+            if (matches(q, "combien") || matches(q, "nombre") || matches(q, "stats")) {
+                reply = buildMesDemandesStats(userId);
+            } else {
+                String statusFilter = null;
+                if (matches(q, "attente"))                              statusFilter = "ATTENTE";
+                else if (matches(q, "rejet") || matches(q, "refus"))   statusFilter = "REJETE";
+                else if (matches(q, "valid") || matches(q, "approuv")) statusFilter = "VALIDE_ADMIN_APPROBATEUR";
+                String dateFilter = extractDateFromQuestion(q);
+                String dateField  = (matches(q, "approuv") || matches(q, "approbation")) ? "approbation" : "demande";
+                reply = buildMesDemandesTable(userId, statusFilter, dateFilter, dateField);
+            }
+        } else if (matches(q, "comment") || matches(q, "aide") || matches(q, "circuit") || matches(q, "créer") || matches(q, "creer")) {
+            List<Map<String, String>> msgs = new ArrayList<>();
+            msgs.add(Map.of("role", "system", "content",
+                "Tu es l'assistant de l'application Workflow Attijari Bank pour un Profil Métier. " +
+                "Réponds UNIQUEMENT sur : créer une demande, suivre ses demandes, le circuit de validation. " +
+                "Ne donne PAS d'info sur d'autres utilisateurs, agences, clients ou données admin. " +
+                "Réponds en français, de façon concise."));
+            msgs.add(Map.of("role", "user", "content", userMessage));
+            reply = callOpenRouter(msgs);
+        } else {
+            reply = "<p>En tant que Profil Métier, je peux vous aider sur :<br>" +
+                    "• <strong>Vos demandes</strong> : « mes demandes », « mes demandes en attente »<br>" +
+                    "• <strong>Statistiques</strong> : « combien de demandes j'ai »<br>" +
+                    "• <strong>Guide</strong> : « comment créer une demande »</p>";
+        }
+
         history.add(Map.of("role", "user", "content", userMessage));
         history.add(Map.of("role", "assistant", "content", reply));
         return Map.of("sessionId", sessionId, "reponse", reply);
@@ -502,6 +638,23 @@ public class ChatService {
             log.error("buildDemandesTable", e);
             return "<p>Erreur lors de la récupération des demandes.</p>";
         }
+    }
+
+    private String buildMesDemandesStats(Long userId) {
+        try {
+            List<Demande> all = userId != null ? demandeRepository.findByUserId(userId) : List.of();
+            if (all.isEmpty()) return "<p>Vous n'avez aucune demande.</p>";
+            Map<String,Long> byStatus = new LinkedHashMap<>();
+            for (Demande d : all) byStatus.merge(d.getStatus() != null ? d.getStatus().name() : "INCONNU", 1L, Long::sum);
+            StringBuilder html = new StringBuilder();
+            html.append("<p><strong>Mes demandes (").append(all.size()).append(" au total)</strong></p>");
+            html.append("<table style='border-collapse:collapse;font-size:12px'>");
+            byStatus.forEach((k,v) -> html.append("<tr>").append("<td style='padding:4px 8px;border-bottom:1px solid #f0f0ec'>")
+                .append(statusBadge(k)).append("</td><td style='padding:4px 8px;font-weight:700;border-bottom:1px solid #f0f0ec'>")
+                .append(v).append("</td></tr>"));
+            html.append("</table>");
+            return html.toString();
+        } catch (Exception e) { return "<p>Erreur statistiques.</p>"; }
     }
 
     private String buildMesDemandesTable(Long userId, String statusFilter, String dateFilter, String dateField) {

@@ -26,7 +26,7 @@ public class ChatController {
 
     @PostMapping
     public ResponseEntity<ChatResponse> chat(@RequestBody ChatRequest request) {
-        Map<String, String> result = chatService.chat(request.sessionId(), request.message(), request.userId());
+        Map<String, String> result = chatService.chat(request.sessionId(), request.message(), request.userId(), request.userRole());
         String reply = result.get("reponse");
         return ResponseEntity.ok(new ChatResponse(result.get("sessionId"), reply, reply));
     }

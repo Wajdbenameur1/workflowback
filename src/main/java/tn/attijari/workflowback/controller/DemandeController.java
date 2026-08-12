@@ -40,6 +40,18 @@ public class DemandeController {
         return demandeService.statsProfileMetier(userId);
     }
 
+    /** Endpoint unifié : retourne les stats selon le rôle du user connecté */
+    @GetMapping("/stats/me")
+    public Map<String, Long> statsMe(@RequestParam Long userId, @RequestParam String role) {
+        return switch (role) {
+            case "ADMIN_APPROBATEUR"    -> demandeService.statsAdminApprob();
+            case "ADMIN_VERIFICATEUR"   -> demandeService.statsAdminVerif();
+            case "VALIDATEUR_STRUCTURE" -> demandeService.statsValidateurStructure(userId);
+            case "PROFIL_METIER"        -> demandeService.statsProfileMetier(userId);
+            default                     -> demandeService.statsAdminApprob();
+        };
+    }
+
     @GetMapping("/stats/monthly")
     public Map<String, Long> statsByMonth() {
         return demandeService.statsByMonth();
@@ -53,6 +65,50 @@ public class DemandeController {
 
     @GetMapping("/stats/parties")
     public Map<String, Long> statsByPartie() { return demandeService.statsByPartie(); }
+
+    // ── Stats filtrées par userId (PROFIL_METIER) ──────────────────────
+
+    @GetMapping("/stats/monthly/user/{userId}")
+    public Map<String, Long> statsByMonthForUser(@PathVariable Long userId) {
+        return demandeService.statsByMonthForUser(userId);
+    }
+
+    @GetMapping("/stats/status/user/{userId}")
+    public Map<String, Long> statsByStatusForUser(@PathVariable Long userId) {
+        return demandeService.statsByStatusForUser(userId);
+    }
+
+    @GetMapping("/stats/types/user/{userId}")
+    public Map<String, Long> statsByTypeForUser(@PathVariable Long userId) {
+        return demandeService.statsByTypeForUser(userId);
+    }
+
+    @GetMapping("/stats/parties/user/{userId}")
+    public Map<String, Long> statsByPartieForUser(@PathVariable Long userId) {
+        return demandeService.statsByPartieForUser(userId);
+    }
+
+    // ── Stats filtrées par userId (VALIDATEUR_STRUCTURE) ──────────────
+
+    @GetMapping("/stats/monthly/validateur/{userId}")
+    public Map<String, Long> statsByMonthForValidateur(@PathVariable Long userId) {
+        return demandeService.statsByMonthForValidateur(userId);
+    }
+
+    @GetMapping("/stats/status/validateur/{userId}")
+    public Map<String, Long> statsByStatusForValidateur(@PathVariable Long userId) {
+        return demandeService.statsByStatusForValidateur(userId);
+    }
+
+    @GetMapping("/stats/types/validateur/{userId}")
+    public Map<String, Long> statsByTypeForValidateur(@PathVariable Long userId) {
+        return demandeService.statsByTypeForValidateur(userId);
+    }
+
+    @GetMapping("/stats/parties/validateur/{userId}")
+    public Map<String, Long> statsByPartieForValidateur(@PathVariable Long userId) {
+        return demandeService.statsByPartieForValidateur(userId);
+    }
 
     @GetMapping("/admin-verif")
     public List<DemandeDto> forAdminVerif() { return demandeService.findForAdminVerif(); }

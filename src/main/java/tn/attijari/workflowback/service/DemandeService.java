@@ -281,6 +281,123 @@ public class DemandeService {
         return counts;
     }
 
+    // ── Stats filtrées par userId (PROFIL_METIER) ─────────────────────
+
+    /** Stats mensuelles filtrées pour PROFIL_METIER */
+    public Map<String, Long> statsByMonthForUser(Long userId) {
+        List<Demande> all = demandeRepository.findByUserId(userId);
+        return buildMonthlyStats(all);
+    }
+
+    /** Stats par statut filtrées pour PROFIL_METIER */
+    public Map<String, Long> statsByStatusForUser(Long userId) {
+        List<Demande> all = demandeRepository.findByUserId(userId);
+        return buildStatusStats(all);
+    }
+
+    /** Stats par type filtrées pour PROFIL_METIER */
+    public Map<String, Long> statsByTypeForUser(Long userId) {
+        List<Demande> all = demandeRepository.findByUserId(userId);
+        return buildTypeStats(all);
+    }
+
+    /** Stats par entité filtrées pour PROFIL_METIER */
+    public Map<String, Long> statsByPartieForUser(Long userId) {
+        List<Demande> all = demandeRepository.findByUserId(userId);
+        return buildPartieStats(all);
+    }
+
+    // ── Stats filtrées par userId (VALIDATEUR_STRUCTURE) ─────────────
+
+    /** Stats mensuelles filtrées pour VALIDATEUR_STRUCTURE (demandes de ses PM) */
+    @Transactional(readOnly = true)
+    public Map<String, Long> statsByMonthForValidateur(Long userId) {
+        List<Demande> all = getDemandsByValidateurPMs(userId);
+        return buildMonthlyStats(all);
+    }
+
+    /** Stats par statut filtrées pour VALIDATEUR_STRUCTURE */
+    @Transactional(readOnly = true)
+    public Map<String, Long> statsByStatusForValidateur(Long userId) {
+        List<Demande> all = getDemandsByValidateurPMs(userId);
+        return buildStatusStats(all);
+    }
+
+    /** Stats par type filtrées pour VALIDATEUR_STRUCTURE */
+    @Transactional(readOnly = true)
+    public Map<String, Long> statsByTypeForValidateur(Long userId) {
+        List<Demande> all = getDemandsByValidateurPMs(userId);
+        return buildTypeStats(all);
+    }
+
+    /** Stats par entité filtrées pour VALIDATEUR_STRUCTURE */
+    @Transactional(readOnly = true)
+    public Map<String, Long> statsByPartieForValidateur(Long userId) {
+        List<Demande> all = getDemandsByValidateurPMs(userId);
+        return buildPartieStats(all);
+    }
+
+    // ── Helpers privés pour construire les stats ──────────────────────
+
+    private List<Demande> getDemandsByValidateurPMs(Long userId) {
+        Users verif = userRepository.findByIdWithProfilsMetier(userId)
+                .orElseThrow(() -> new RuntimeException("Utilisateur introuvable"));
+        List<Long> pmIds = verif.getProfilsMetier().stream().map(Users::getId).toList();
+        if (pmIds.isEmpty()) return List.of();
+        return demandeRepository.findAllWithAssociations().stream()
+                .filter(d -> d.getUser() != null && pmIds.contains(d.getUser().getId()))
+                .toList();
+    }
+
+    private Map<String, Long> buildMonthlyStats(List<Demande> all) {
+        LocalDateTime now = LocalDateTime.now();
+        Map<String, Long> monthlyStats = new LinkedHashMap<>();
+        String[] monthNames = {"Jan", "Fév", "Mar", "Avr", "Mai", "Jun", "Jul", "Aoû", "Sep", "Oct", "Nov", "Déc"};
+        for (int i = 11; i >= 0; i--) {
+            LocalDateTime monthStart = now.minusMonths(i).withDayOfMonth(1).withHour(0).withMinute(0).withSecond(0);
+            LocalDateTime monthEnd   = monthStart.plusMonths(1).minusSeconds(1);
+            final LocalDateTime start = monthStart;
+            final LocalDateTime end   = monthEnd;
+            long count = all.stream()
+                    .filter(d -> d.getDateDemande() != null)
+                    .filter(d -> !d.getDateDemande().isBefore(start))
+                    .filter(d -> !d.getDateDemande().isAfter(end))
+                    .count();
+            int monthIndex = monthStart.getMonthValue() - 1;
+            String yearShort = String.valueOf(monthStart.getYear()).substring(2);
+            monthlyStats.put(monthNames[monthIndex] + " " + yearShort, count);
+        }
+        return monthlyStats;
+    }
+
+    private Map<String, Long> buildStatusStats(List<Demande> all) {
+        Map<String, Long> counts = new LinkedHashMap<>();
+        for (DemandeStatus s : DemandeStatus.values()) {
+            long c = all.stream().filter(d -> d.getStatus() == s).count();
+            counts.put(s.name(), c);
+        }
+        return counts;
+    }
+
+    private Map<String, Long> buildTypeStats(List<Demande> all) {
+        Map<String, Long> counts = new LinkedHashMap<>();
+        for (TypeDemande t : TypeDemande.values()) {
+            long c = all.stream().filter(d -> d.getType() == t).count();
+            counts.put(t.name(), c);
+        }
+        return counts;
+    }
+
+    private Map<String, Long> buildPartieStats(List<Demande> all) {
+        Map<String, Long> counts = new LinkedHashMap<>();
+        all.stream()
+                .collect(Collectors.groupingBy(this::detectPartie, Collectors.counting()))
+                .entrySet().stream()
+                .sorted(Map.Entry.<String, Long>comparingByValue().reversed())
+                .forEach(e -> counts.put(e.getKey(), e.getValue()));
+        return counts;
+    }
+
     @Transactional(readOnly = true)
     public List<DemandeDto> findByUser(Long userId) {
         return demandeRepository.findByUserId(userId)
