@@ -32,10 +32,12 @@ public class ChatService {
     private static final String OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
     private static final String API_KEY        = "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";
     private static final List<String> MODELS   = List.of(
-        "google/gemma-4-31b-it:free",
-        "google/gemma-4-26b-a4b-it:free",
-        "nvidia/nemotron-3-nano-30b-a3b:free",
-        "openai/gpt-oss-20b:free"
+        "meta-llama/llama-3.3-70b-instruct:free",
+        "google/gemini-2.0-flash-exp:free",
+        "deepseek/deepseek-chat:free",
+        "qwen/qwen-2.5-72b-instruct:free",
+        "mistralai/mistral-7b-instruct:free",
+        "meta-llama/llama-3.1-8b-instruct:free"
     );
     private static final DateTimeFormatter FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
     private static final DateTimeFormatter DATE_ONLY = DateTimeFormatter.ofPattern("dd/MM/yyyy");
@@ -110,8 +112,22 @@ public class ChatService {
 
     private String handleDirectQuery(String q) {
 
+        // ── SALUTATIONS ET AIDE ─────────────────────────────────────────────────
+        if (q.equals("bonjour") || q.equals("salut") || q.equals("bonsoir") || q.equals("hello") || q.equals("hi") ||
+            q.equals("aide") || q.equals("help") || q.contains("que peux-tu faire") || q.contains("qui es-tu") ||
+            q.contains("comment tu peux m'aider") || (q.startsWith("bonjour") && q.length() <= 12)) {
+            return "<p>Bonjour ! Je suis votre assistant <strong>Workflow Attijari Bank</strong>.</p>"
+                + "<p>Voici quelques exemples de ce que vous pouvez me demander :</p>"
+                + "<ul style='margin:4px 0;padding-left:20px;font-size:12px'>"
+                + "<li>📅 <strong>Rendez-vous :</strong> <em>« donner moi les rendez vous »</em>, <em>« combien de rendez-vous »</em></li>"
+                + "<li>📄 <strong>Demandes :</strong> <em>« mes demandes »</em>, <em>« demandes en attente »</em>, <em>« stats demandes »</em></li>"
+                + "<li>👥 <strong>Clients & Anomalies :</strong> <em>« liste des clients »</em>, <em>« anomalies du client X »</em></li>"
+                + "<li>🏢 <strong>Référentiels :</strong> <em>« agences »</em>, <em>« produits »</em>, <em>« opérations »</em></li>"
+                + "</ul>";
+        }
+
         // ── DEMANDES ────────────────────────────────────────────────────────────
-        if (matches(q, "demande") && !matches(q, "comment") && !matches(q, "faire") && !matches(q, "créer")) {
+        if ((matches(q, "demande") || matches(q, "dmande") || matches(q, "demmande")) && !matches(q, "comment") && !matches(q, "faire") && !matches(q, "créer")) {
 
             if (matches(q, "combien") || matches(q, "nombre") || matches(q, "stats") || matches(q, "statistique")) {
                 return buildDemandesStats();
@@ -157,9 +173,9 @@ public class ChatService {
         }
 
         // ── UTILISATEURS ────────────────────────────────────────────────────────
-        if (matches(q, "utilisateur") || matches(q, "user")) {
+        if (any(q, "utilisateur", "user", "compte")) {
             if (matches(q, "combien") || matches(q, "nombre")) return buildUsersStats();
-            if (matches(q, "liste") || matches(q, "tous") || matches(q, "voir")) return buildUsersTable(null);
+            if (any(q, "liste", "tous", "voir", "donner", "afficher", "montre")) return buildUsersTable(null);
         }
 
         // ── AGENCES ─────────────────────────────────────────────────────────────
@@ -168,17 +184,17 @@ public class ChatService {
             String name = extractNameFromQuestion(q);
             if (name != null && (q.contains("par") || q.contains("cre") || q.contains("de")))
                 return buildAgencesByUser(name);
-            if (any(q, "liste", "toutes", "voir", "donner")) return buildAgencesTable();
+            if (any(q, "liste", "toutes", "voir", "donner", "afficher", "montre")) return buildAgencesTable();
         }
 
         // ── CLIENTS ─────────────────────────────────────────────────────────────
-        if (matches(q, "client")) {
+        if (any(q, "client", "clien")) {
             if (matches(q, "combien") || matches(q, "nombre")) return buildSimpleStat("clients", clientRepository.count());
-            if (matches(q, "liste") || matches(q, "tous") || matches(q, "voir")) return buildClientsTable();
+            if (any(q, "liste", "tous", "voir", "donner", "afficher", "montre")) return buildClientsTable();
         }
 
         // ── ANOMALIES D'UN CLIENT SPÉCIFIQUE ────────────────────────────────────
-        if (matches(q, "anomalie")) {
+        if (any(q, "anomalie", "anomali")) {
             // Extraire le nom après mots-clés
             String name = null;
             // Chercher dans l'ordre de priorité
@@ -209,10 +225,17 @@ public class ChatService {
             return buildAllAnomaliesSummary();
         }
 
-        // ── RENDEZ-VOUS ─────────────────────────────────────────────────────────
-        if (matches(q, "rendez") || matches(q, "rdv")) {
-            if (matches(q, "combien") || matches(q, "nombre")) return buildSimpleStat("rendez-vous", rendezVousRepository.count());
-            if (any(q, "liste", "tous", "voir")) return buildRendezVousTable();
+        // ── RENDEZ-VOUS (avec tolérance orthographique rendes, randez, rdv, etc.) ──
+        if (any(q, "rendez", "rendes", "rdv", "randez", "randes", "rendevous", "rendezvous", "rendesvous")) {
+            if (matches(q, "combien") || matches(q, "nombre") || matches(q, "stats") || matches(q, "statistique")) {
+                return buildSimpleStat("rendez-vous", rendezVousRepository.count());
+            }
+            String name = extractNameFromQuestion(q);
+            if (name != null && !name.equalsIgnoreCase("moi") && !name.equalsIgnoreCase("nous") &&
+                !name.equalsIgnoreCase("mon") && !name.equalsIgnoreCase("mes")) {
+                return buildRendezVousByClient(name);
+            }
+            return buildRendezVousTable();
         }
 
         // ── SEGMENTS ────────────────────────────────────────────────────────────
@@ -680,22 +703,63 @@ public class ChatService {
     private String buildRendezVousTable() {
         try {
             var all = rendezVousRepository.findAll();
-            if (all.isEmpty()) return "<p>Aucun rendez-vous trouvé.</p>";
-            StringBuilder html = new StringBuilder();
-            html.append("<p><strong>Rendez-vous (").append(all.size()).append(")</strong></p>");
-            html.append("<div style='overflow-x:auto'><table style='width:100%;border-collapse:collapse;font-size:12px'>");
-            html.append("<thead><tr style='background:#E63020;color:#fff'><th style='padding:6px 8px'>Client</th><th style='padding:6px 8px'>Date</th><th style='padding:6px 8px'>Heure</th><th style='padding:6px 8px'>Type</th><th style='padding:6px 8px'>Statut</th></tr></thead><tbody>");
-            for (int i = 0; i < all.size(); i++) {
-                var r = all.get(i); String bg = i%2==0?"#fff":"#fff8f7";
-                html.append("<tr style='background:").append(bg).append("'>")
-                    .append("<td style='padding:5px 8px;border-bottom:1px solid #f0f0ec'>").append(r.getClientNom()+" "+r.getClientPrenom()).append("</td>")
-                    .append("<td style='padding:5px 8px;border-bottom:1px solid #f0f0ec'>").append(r.getDateRendezVous()!=null?r.getDateRendezVous():"-").append("</td>")
-                    .append("<td style='padding:5px 8px;border-bottom:1px solid #f0f0ec'>").append(r.getHeureRendezVous()!=null?r.getHeureRendezVous():"-").append("</td>")
-                    .append("<td style='padding:5px 8px;border-bottom:1px solid #f0f0ec'>").append(r.getTypeRendezVous()!=null?r.getTypeRendezVous():"-").append("</td>")
-                    .append("<td style='padding:5px 8px;border-bottom:1px solid #f0f0ec'>").append(r.getStatus()!=null?r.getStatus():"-").append("</td></tr>");
-            }
-            html.append("</tbody></table></div>"); return html.toString();
-        } catch (Exception e) { return "<p>Erreur rendez-vous.</p>"; }
+            return formatRendezVousList(all, "Rendez-vous");
+        } catch (Exception e) {
+            log.error("buildRendezVousTable", e);
+            return "<p>Erreur lors de la récupération des rendez-vous.</p>";
+        }
+    }
+
+    private String buildRendezVousByClient(String name) {
+        try {
+            String nf = name.toLowerCase().trim();
+            var all = rendezVousRepository.findAll().stream()
+                .filter(r -> (r.getClientNom() != null && r.getClientNom().toLowerCase().contains(nf)) ||
+                             (r.getClientPrenom() != null && r.getClientPrenom().toLowerCase().contains(nf)) ||
+                             (r.getCreatedBy() != null && r.getCreatedBy().toLowerCase().contains(nf)) ||
+                             (r.getMotif() != null && r.getMotif().toLowerCase().contains(nf)))
+                .toList();
+            if (all.isEmpty())
+                return "<p>Aucun rendez-vous trouvé pour <strong>" + name + "</strong>.</p>";
+            return formatRendezVousList(all, "Rendez-vous pour " + name);
+        } catch (Exception e) {
+            log.error("buildRendezVousByClient", e);
+            return "<p>Erreur lors de la récupération des rendez-vous.</p>";
+        }
+    }
+
+    private String formatRendezVousList(List<RendezVous> all, String title) {
+        if (all.isEmpty()) return "<p>Aucun rendez-vous trouvé.</p>";
+        StringBuilder html = new StringBuilder();
+        html.append("<p><strong>").append(title).append(" (").append(all.size()).append(")</strong></p>");
+        html.append("<div style='overflow-x:auto'><table style='width:100%;border-collapse:collapse;font-size:12px'>");
+        html.append("<thead><tr style='background:#E63020;color:#fff'>")
+            .append("<th style='padding:6px 8px;white-space:nowrap'>Client</th>")
+            .append("<th style='padding:6px 8px;white-space:nowrap'>Date</th>")
+            .append("<th style='padding:6px 8px;white-space:nowrap'>Heure</th>")
+            .append("<th style='padding:6px 8px;white-space:nowrap'>Type</th>")
+            .append("<th style='padding:6px 8px;white-space:nowrap'>Motif</th>")
+            .append("<th style='padding:6px 8px;white-space:nowrap'>Statut</th>")
+            .append("</tr></thead><tbody>");
+        for (int i = 0; i < all.size(); i++) {
+            var r = all.get(i);
+            String bg = i % 2 == 0 ? "#fff" : "#fff8f7";
+            String nom = (r.getClientNom() != null ? r.getClientNom() : "");
+            String prenom = (r.getClientPrenom() != null ? r.getClientPrenom() : "");
+            String client = (nom + " " + prenom).trim();
+            if (client.isEmpty()) client = "-";
+
+            html.append("<tr style='background:").append(bg).append("'>")
+                .append("<td style='padding:5px 8px;border-bottom:1px solid #f0f0ec;font-weight:600'>").append(client).append("</td>")
+                .append("<td style='padding:5px 8px;border-bottom:1px solid #f0f0ec'>").append(r.getDateRendezVous() != null ? r.getDateRendezVous() : "-").append("</td>")
+                .append("<td style='padding:5px 8px;border-bottom:1px solid #f0f0ec'>").append(r.getHeureRendezVous() != null ? r.getHeureRendezVous() : "-").append("</td>")
+                .append("<td style='padding:5px 8px;border-bottom:1px solid #f0f0ec'>").append(r.getTypeRendezVous() != null ? r.getTypeRendezVous() : "-").append("</td>")
+                .append("<td style='padding:5px 8px;border-bottom:1px solid #f0f0ec'>").append(r.getMotif() != null ? r.getMotif() : "-").append("</td>")
+                .append("<td style='padding:5px 8px;border-bottom:1px solid #f0f0ec'>").append(statusBadge(r.getStatus() != null ? r.getStatus() : "-")).append("</td>")
+                .append("</tr>");
+        }
+        html.append("</tbody></table></div>");
+        return html.toString();
     }
 
     private String buildSimpleStat(String entity, long count) {
@@ -838,12 +902,15 @@ public class ChatService {
     // ════════════════════════════════════════════════════════════════════════════
 
     private String buildSystemPrompt() {
-        return "Tu es l'assistant de l'application Workflow Attijari Bank.\n"
-            + "Tu réponds UNIQUEMENT aux questions sur l'application (rôles, circuit validation, fonctionnement).\n"
-            + "Si la question n'est pas liée à l'application réponds : 'Je suis spécialisé uniquement pour l'application Workflow Attijari Bank.'\n"
-            + "Rôles : PROFIL_METIER, VALIDATEUR_STRUCTURE, ADMIN_VERIFICATEUR, ADMIN_APPROBATEUR.\n"
-            + "Circuit : ATTENTE → VALIDE_VERIFICATEUR_STRUCTURE → VALIDE_ADMIN_VERIFICATEUR → VALIDE_ADMIN_APPROBATEUR → VALIDE.\n"
-            + "Réponds en français, de façon concise et professionnelle.";
+        return "Tu es l'assistant intelligent de l'application Workflow Attijari Bank.\n"
+            + "L'application gère l'ensemble des processus bancaires :\n"
+            + "- Circuit des demandes et validations (ATTENTE → VALIDE_VERIFICATEUR_STRUCTURE → VALIDE_ADMIN_VERIFICATEUR → VALIDE_ADMIN_APPROBATEUR → VALIDE).\n"
+            + "- Rôles : PROFIL_METIER, VALIDATEUR_STRUCTURE, ADMIN_VERIFICATEUR, ADMIN_APPROBATEUR.\n"
+            + "- Rendez-vous clients : programmation, suivi, types (en agence, téléphonique, visio).\n"
+            + "- Clients et détection des anomalies bancaires par IA.\n"
+            + "- Référentiels : Agences, Produits, Marchés, Segments, Opérations, Spécialités.\n"
+            + "Réponds aux questions en français de façon claire, polie, professionnelle et concise.\n"
+            + "Si et seulement si la question est totalement hors-sujet et sans aucun rapport avec la banque ou l'application, réponds : 'Je suis spécialisé uniquement pour l'application Workflow Attijari Bank.'";
     }
 
     @SuppressWarnings("unchecked")

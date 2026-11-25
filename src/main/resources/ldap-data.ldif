@@ -1,0 +1,21 @@
+dn: dc=attijari,dc=com,dc=tn
+objectClass: top
+objectClass: domain
+dc: attijari
+
+dn: ou=users,dc=attijari,dc=com,dc=tn
+objectClass: top
+objectClass: organizationalUnit
+ou: users
+
+dn: mail=admin@attijari.com.tn,ou=users,dc=attijari,dc=com,dc=tn
+objectClass: top
+objectClass: person
+objectClass: organizationalPerson
+objectClass: inetOrgPerson
+cn: Admin Attijari
+sn: Attijari
+givenName: Admin
+mail: admin@attijari.com.tn
+uid: admin
+userPassword: admin123
