@@ -13,9 +13,39 @@ public class DbMigrationRunner {
 
     @PostConstruct
     public void runMigrations() {
+        fixClientEtatColumn();
         fixDemandeStatusConstraint();
         migrateAdminApprobateur();
         addAdminApprobateurColumn();
+    }
+
+    /**
+     * The 'etat' column in the 'client' table may have been created as INTEGER (ordinal)
+     * and must be converted to VARCHAR for EnumType.STRING mapping.
+     */
+    private void fixClientEtatColumn() {
+        try {
+            String colType = jdbcTemplate.queryForObject(
+                "SELECT data_type FROM information_schema.columns " +
+                "WHERE table_name='client' AND column_name='etat'",
+                String.class
+            );
+            if (colType != null && colType.startsWith("int")) {
+                // Map ordinal 0→MARRIE, 1→CELIBATAIRE, 2→DIVORCE then alter type
+                jdbcTemplate.execute("ALTER TABLE client ALTER COLUMN etat DROP DEFAULT");
+                jdbcTemplate.execute(
+                    "ALTER TABLE client ALTER COLUMN etat TYPE varchar(255) " +
+                    "USING CASE etat::int " +
+                    "  WHEN 0 THEN 'MARRIE' " +
+                    "  WHEN 1 THEN 'CELIBATAIRE' " +
+                    "  WHEN 2 THEN 'DIVORCE' " +
+                    "  ELSE NULL END"
+                );
+                System.out.println("[DbMigration] client.etat column converted from INTEGER to VARCHAR.");
+            }
+        } catch (Exception e) {
+            System.err.println("[DbMigration] fixClientEtatColumn: " + e.getMessage());
+        }
     }
 
     private void fixDemandeStatusConstraint() {
